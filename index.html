@@ -1247,6 +1247,7 @@ html.vt-go .menu,html.vt-go .scrim,html.vt-go .menu.on{transition:none}
   .vp .hud{left:12px;gap:8px}
   .vp .hud>span{font-size:12px;padding:7px 9px;margin-left:0;letter-spacing:-.005em}
 }
+@media (max-width:640px){.foot-l{flex-wrap:wrap;gap:10px 14px}.foot-l a{white-space:nowrap}}
 </style>
 
 </head>
@@ -1324,7 +1325,7 @@ html.vt-go .menu,html.vt-go .scrim,html.vt-go .menu.on{transition:none}
   </div>
 </section>
 </main>
-<footer class="foot"><div class="wrap"><span>Alessandro Temi · Portfolio 2026</span><span>Every model on this page runs live: move a slider and the design recalculates.</span><span class="foot-l"><a class="btn end" data-ic="out" href="https://doclab.alessandro-temi.com/" target="_blank" rel="noopener">Other projects</a><a href="#top">Back to top</a></span></div></footer>
+<footer class="foot"><div class="wrap"><span>Alessandro Temi · Portfolio 2026</span><span>Every model on this page runs live: move a slider and the design recalculates.</span><span class="foot-l"><a class="btn end" data-ic="next" href="software/">Software</a><a class="btn end" data-ic="out" href="https://doclab.alessandro-temi.com/" target="_blank" rel="noopener">Other projects</a><a href="#top">Back to top</a></span></div></footer>
 <noscript><div class="wrap"><p class="noscript">The live models need JavaScript. The project texts and images are in the PDF portfolio.</p></div></noscript>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -2077,12 +2078,15 @@ function buildPage() {
   });
   // the project under the pointer, or under the keyboard, is shown beside the list: each picture is laid over the last one from the bottom
   // last line of the index: the work that lives on another site
+  // the software section: its own page, on this site
+  const soft = h('a', 'more soft', '<i style="--img:url(img/cv_software.webp)"></i><span class="tt"><span class="t">Software</span><span class="d">Chioma, an app that surveys trees in 3D and plans their pruning</span></span><span class="status">Live demo</span><span class="y"></span>');
+  soft.href = 'software/'; soft.dataset.ic = 'next'; soft.setAttribute('aria-label', 'Software: Chioma, a 3D tree survey and pruning app'); ix.append(soft);
   const more = h('a', 'more', '<i style="--img:url(img/cv_other.webp)"></i><span class="tt"><span class="t">Other projects</span><span class="d">Music tools that run in the browser</span></span><span class="status">On DocLAB</span><span class="y"></span>');
   more.href = 'https://doclab.alessandro-temi.com/'; more.target = '_blank'; more.rel = 'noopener'; more.dataset.ic = 'out'; more.setAttribute('aria-label', 'Other projects, music tools on DocLAB, opens in a new tab'); ix.append(more);
   const pvw = h('a', 'ixp', '<span class="fr"></span><span class="cp"><b></b><span></span></span>'); pvw.tabIndex = -1; pvw.setAttribute('aria-hidden', 'true'); ix.after(pvw);
   const fr = pvw.querySelector('.fr'), rows = [...ix.children]; let sel = -1;
-  const pick = i => { if (i === sel) return; const p = PROJECTS[i], first = sel < 0, l = h('i'); sel = i; rows.forEach((r2, k) => r2.classList.toggle('sel', k === i));
-    l.style.setProperty('--img', `url(img/cv_${p ? p.cover : 'other'}.webp)`); if (p) l.style.setProperty('--pos', p.coverPos); fr.append(l); pvw.href = p ? '#' + p.id : more.href; pvw.target = p ? '' : '_blank'; pvw.rel = 'noopener'; pvw.querySelector('b').textContent = p ? p.scale : 'Music tools'; pvw.querySelector('.cp span').textContent = p ? p.status[1] : 'Opens in a new tab';
+  const pick = i => { if (i === sel) return; const p = PROJECTS[i], first = sel < 0, x = rows[i], sw = x === soft, l = h('i'); sel = i; rows.forEach((r2, k) => r2.classList.toggle('sel', k === i));
+    l.style.setProperty('--img', `url(img/cv_${p ? p.cover : sw ? 'software' : 'other'}.webp)`); if (p) l.style.setProperty('--pos', p.coverPos); fr.append(l); pvw.href = p ? '#' + p.id : x.href; pvw.target = p || sw ? '' : '_blank'; pvw.rel = 'noopener'; pvw.querySelector('b').textContent = p ? p.scale : sw ? 'Chioma, tree survey app' : 'Music tools'; pvw.querySelector('.cp span').textContent = p ? p.status[1] : sw ? 'Live 3D demo' : 'Opens in a new tab';
     const done = () => { while (fr.children.length > 1 && fr.lastElementChild === l) fr.firstElementChild.remove(); };
     if (first || REDUCED || !l.animate) done(); else l.animate([{ clipPath: 'inset(100% 0 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 380, easing: 'cubic-bezier(.77,0,.175,1)' }).onfinish = done; };
   rows.forEach((r2, i) => { r2.addEventListener('pointerenter', () => pick(i)); r2.addEventListener('focus', () => pick(i)); });
