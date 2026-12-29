@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Crect width='34' height='34' rx='8'/%3E%3Cpath d='M17 30V15M17 22L9 14M17 19l7-7' stroke='%23f4f6f1' stroke-width='2.6' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='17' cy='9' r='4' fill='%23a9d18e'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="stile.css?v=3">
+<link rel="stylesheet" href="stile.css?v=31">
 </head><body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <symbol id="i-albero" viewBox="0 0 24 24"><path d="M12 22v-9M12 17l-4-4M12 15l3.5-3.5"/><path d="M7.5 15.5A4.5 4.5 0 0 1 5 7.6 5.5 5.5 0 0 1 12 3a5.5 5.5 0 0 1 7 4.6 4.5 4.5 0 0 1-2.5 7.9"/></symbol>
@@ -21,7 +21,7 @@
 </defs></svg>
 
 <nav class="nav" id="nav" aria-label="Sezioni"><div class="logo" aria-hidden="true"><svg class="ic"><use href="#i-logo"/></svg></div>
-<button data-v="giardino"><svg class="ic"><use href="#i-albero"/></svg>Giardino</button><button data-v="calendario"><svg class="ic"><use href="#i-cal"/></svg>Calendario</button><button data-v="specie"><svg class="ic"><use href="#i-foglia"/></svg>Specie</button><button data-apri><svg class="ic"><use href="#i-scan"/></svg>Scansiona</button></nav>
+<button data-v="giardino"><svg class="ic"><use href="#i-albero"/></svg>Giardino</button><button data-v="calendario"><svg class="ic"><use href="#i-cal"/></svg>Calendario</button><button data-v="specie"><svg class="ic"><use href="#i-foglia"/></svg>Specie</button><button data-v="scansioni"><svg class="ic"><use href="#i-scan"/></svg>Scansioni</button></nav>
 
 <main>
 <section class="vista pila" id="v-giardino">
@@ -49,6 +49,13 @@
 <ul class="spl" id="sp-l"></ul>
 </section>
 
+<section class="vista pila" id="v-scansioni" hidden>
+<div class="testa"><h1>Scansioni</h1></div><p class="riass" id="sc-r"></p>
+<div class="azioni"><button class="b1" data-apri><svg class="ic"><use href="#i-scan"/></svg>Nuova scansione</button><div class="fi"><label class="b2" for="sc-file">Apri da file</label><input type="file" id="sc-file" accept=".zip,.json,application/zip,application/json"></div></div>
+<div id="sc-l"></div>
+<p class="mut pic" id="sc-n">Video, foto e modelli stanno solo in questo browser. Prima di cambiare telefono o di cancellare i dati del browser, apri la scansione e salvala su file.</p>
+</section>
+
 <section class="vista" id="v-pianta" hidden>
 <div class="pt"><button class="tondo" id="p-ind" aria-label="Torna al giardino"><svg class="ic"><use href="#i-ind"/></svg></button><div><h1 id="p-nome"></h1><p id="p-sotto"></p></div><button class="tondo" id="p-pdf" aria-label="Relazione PDF"><svg class="ic"><use href="#i-doc"/></svg></button></div>
 <div class="due" id="due"><div class="sin" id="sin3d">
@@ -56,6 +63,7 @@
 <div class="giu"><button id="misura" aria-pressed="false">Misura</button><button id="intorno" aria-pressed="false" hidden>Intorno</button></div>
 <div class="zoom"><button id="alto" aria-label="Vista dall’alto"><svg class="ic"><use href="#i-alto"/></svg></button><button id="tutto" aria-label="Pianta intera"><svg class="ic"><use href="#i-tutto"/></svg></button><button id="piu" aria-label="Avvicina">+</button><button id="meno" aria-label="Allontana">−</button></div>
 <p class="err" id="no3d" hidden style="position:absolute;inset:auto 16px 45%">Il 3D non parte in questo browser. Tagli e calendario funzionano lo stesso.</p></div>
+<div id="conf" hidden></div>
 <div class="liv" role="tablist" id="tabs" aria-label="Tipo di potatura"></div>
 <div id="foglio" hidden aria-live="polite"></div></div>
 <div class="pila"><div class="sotto"><div class="seg" id="schede" role="tablist" aria-label="Parti della scheda"></div></div>
@@ -84,9 +92,9 @@
 <div id="dif-avv"></div>
 <label class="campo">Note<textarea id="c-note"></textarea></label>
 <div id="sp-qui"></div><div class="avv" id="law-box"><svg class="ic"><use href="#i-info"/></svg><div id="law"></div></div>
-<div class="azioni"><button class="b2" data-apri-qui>Nuova scansione</button><button class="b3 rosso" id="p-del">Elimina la pianta</button></div></div>
+<div class="azioni"><button class="b3 rosso" id="p-del">Elimina la pianta</button></div></div>
 
-<div id="s-foto" class="pila" hidden><section id="confronto" class="pila"><p id="qual" class="mut"></p><div id="fbig"></div><div id="fstr"></div><p id="trascina">Tocca un ramo e trascina i due punti verdi se la linea non lo segue: il 3D si corregge da solo.</p><button class="b3" id="specchia">Davanti e dietro sono scambiati? Specchia il modello</button></section>
+<div id="s-foto" class="pila" hidden><div id="sc-qui" class="pila"></div><section id="confronto" class="pila"><p id="qual" class="mut"></p><div id="fbig"></div><div id="fstr"></div><p id="trascina">Tocca un ramo e trascina i due punti verdi se la linea non lo segue: il 3D si corregge da solo.</p><button class="b3" id="specchia">Davanti e dietro sono scambiati? Specchia il modello</button></section>
 <section id="taglio3d" class="pila" hidden><h3>Ritaglio della pianta</h3><p class="mut" id="rit-p"></p><label class="campo" id="rr-c">Larghezza del ritaglio<input type="range" id="rr" min="12" max="130"></label><label class="campo" id="rd-c" hidden>Rametti da misurare: pochi o tutti<input type="range" id="rd" min="10" max="60"></label><label class="campo">Taglia via dal terreno<input type="range" id="rs" min="4" max="200"></label><p id="rit-msg" role="status" style="font-weight:600"></p></section><p id="nofoto" class="mut" hidden>Questa pianta non ha ancora foto. La scansione le aggiunge da sola.</p></div>
 
 <div id="s-storico" class="pila" hidden><div class="azioni"><button class="b1" id="b-int">Aggiungi intervento</button><button class="b2" id="b-mis">Aggiungi misura</button></div><ul class="agenda" id="st-l"></ul><div id="st-m"></div></div>
@@ -107,12 +115,20 @@
 
 <dialog id="d-mis" class="foglia" aria-labelledby="dm-t"><div class="dc"><div class="dt"><h2 id="dm-t">Misura</h2><button class="tondo" data-chiudi aria-label="Chiudi"><svg class="ic"><use href="#i-x"/></svg></button></div><div class="campi"><label class="campo lar">Data<input type="date" id="m-data"></label><label class="campo">Altezza, m<input id="m-h" inputmode="decimal"></label><label class="campo">Circonferenza, cm<input id="m-c" inputmode="decimal"></label></div><button class="b1" id="m-ok">Salva</button></div></dialog>
 
+<dialog id="d-sca" class="foglia" aria-labelledby="ds-t"><div class="dc"><div class="dt"><img id="ds-im" alt="" hidden><div style="flex:1"><h2 id="ds-t"></h2><p class="mut pic" id="ds-s"></p></div><button class="tondo" data-chiudi aria-label="Chiudi"><svg class="ic"><use href="#i-x"/></svg></button></div>
+<p class="err" id="ds-err" role="alert" hidden></p><button class="b2" id="ds-apri">Apri in 3D</button>
+<div class="blo"><h3>Ricalcola il modello</h3><p id="ds-mot"></p><p id="ds-no" class="mut" hidden></p><div id="ds-si" class="blo2"><div class="riga2" id="ds-da-r"><b>Parti da</b><div class="seg" id="ds-da" role="group" aria-label="Da dove ripartire"></div></div><div class="riga2"><b>Qualità</b><div class="seg" id="ds-q" role="group" aria-label="Qualità del modello"></div></div><p class="mut pic" id="ds-nota"></p></div><div class="azioni"><button class="b1" id="ds-ric">Ricalcola</button><button class="b2" id="ds-fonte">Aggiungi o togli foto</button></div></div>
+<div class="blo" id="ds-ver-b" hidden><h3>Modelli calcolati</h3><ul class="fl" id="ds-ver"></ul></div>
+<div class="blo"><h3>Dati</h3><div class="campi"><label class="campo lar">Nome della pianta<input id="q-nome" autocomplete="off"></label><div class="campo lar sug"><label for="q-spe">Specie</label><input id="q-spe" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="q-sug" placeholder="Scrivi le prime lettere"><ul id="q-sug" hidden></ul></div><label class="campo lar">Nome della scansione<input id="q-scan" autocomplete="off"></label><label class="campo">Data<input type="date" id="q-data"></label><label class="campo">Pianta<select id="ds-pi"></select></label><label class="campo lar">Note<textarea id="q-nota" placeholder="Es. prima della potatura, senza foglie"></textarea></label></div></div>
+<div class="blo"><h3>File e spazio</h3><ul class="fl" id="ds-file"></ul></div>
+<div class="azioni"><button class="b2" id="ds-salva">Salva su file</button><button class="b3 rosso" id="ds-del">Elimina la scansione</button></div></div></dialog>
+
 <dialog id="d-imp" class="foglia" aria-labelledby="dimp-t"><div class="dc"><div class="dt"><h2 id="dimp-t">Impostazioni</h2><button class="tondo" data-chiudi aria-label="Chiudi"><svg class="ic"><use href="#i-x"/></svg></button></div>
 <h3>Sulla relazione</h3><div class="campi"><label class="campo lar">Il tuo nome o studio<input id="u-nome" autocomplete="off"></label><label class="campo">Tariffa, €/ora<input id="u-tar" inputmode="decimal"></label><label class="campo">Uscita e smaltimento, €<input id="u-usc" inputmode="decimal"></label></div><p class="mut pic">Con la tariffa la relazione calcola anche una stima di costo.</p>
-<h3>Copia di sicurezza</h3><p class="mut pic">I dati stanno solo in questo browser. Salva una copia ogni tanto e quando cambi telefono.</p><div class="azioni"><button class="b2" id="u-salva">Salva copia</button><div class="fi"><label class="b2" for="u-carica">Riapri copia</label><input type="file" id="u-carica" accept=".json,application/json"></div></div>
-<h3>Informazioni</h3><p class="pic mut">Chioma 3.0. La ricostruzione 3D avviene sul dispositivo e le foto non escono dal browser. Solo quando tocchi un pulsante che nomina Claude alcune foto vengono inviate a Claude. Diametri e tagli sono indicativi: guarda sempre il ramo vero. Per motosega, scale, cavi o rami oltre 10 cm chiama un arboricoltore.</p><button class="b3" id="u-es" hidden>Rimetti la magnolia di partenza</button></div></dialog>
+<h3>Copia di sicurezza</h3><p class="mut pic">I dati stanno solo in questo browser. Salva una copia ogni tanto e quando cambi telefono.</p><label class="riga2 tieni" id="u-tutto-r" for="u-tutto"><span id="u-tutto-t"></span><input type="checkbox" id="u-tutto" checked></label><div class="azioni"><button class="b2" id="u-salva">Salva copia</button><div class="fi"><label class="b2" for="u-carica">Riapri copia</label><input type="file" id="u-carica" accept=".zip,.json,application/zip,application/json"></div></div>
+<h3>Informazioni</h3><p class="pic mut">Chioma 3.1, motore 3. La ricostruzione 3D avviene sul dispositivo e le foto non escono dal browser. Solo quando tocchi un pulsante che nomina Claude alcune foto vengono inviate a Claude. Diametri e tagli sono indicativi: guarda sempre il ramo vero. Per motosega, scale, cavi o rami oltre 10 cm chiama un arboricoltore.</p><button class="b3" id="u-es" hidden>Rimetti la magnolia di partenza</button></div></dialog>
 
-<dialog id="scan" aria-label="Scansione della pianta"><div class="sb"><h2>Scansione</h2><button class="b3" id="chiudi">Chiudi</button></div>
+<dialog id="scan" aria-label="Scansione della pianta"><div class="sb"><h2 id="scan-t">Scansione</h2><button class="b3" id="chiudi">Chiudi</button></div>
 <div id="f-riprendi"><div class="sc"><p class="err" id="smsg" role="status" hidden></p><p id="scan-chi" class="mut" hidden></p>
 <div id="vivo" hidden><video id="vid" muted playsinline></video><p id="cons" role="status"></p><button class="b1" id="ferma-viva">Ferma</button></div>
 <svg id="cupola" viewBox="0 68 320 208" role="img" aria-label="La pianta al centro e i tre giri da fare attorno"></svg>
@@ -121,11 +137,12 @@
 <div class="bt"><div class="fi largo"><label class="b1" for="ivideo">Video del giro</label><input type="file" id="ivideo" accept="video/*" multiple></div><div class="fi"><label class="b2" for="iscatta">Scatta foto</label><input type="file" id="iscatta" accept="image/*" capture="environment"></div><div class="fi"><label class="b2" for="ifoto">Dalla galleria</label><input type="file" id="ifoto" accept="image/*" multiple></div><button class="b2 largo" id="viva">Fotocamera che scatta da sola</button></div>
 <details open><summary>Perché venga bene</summary><ul class="consigli"><li>Un video lento di 30–40 secondi per ogni giro è il modo più semplice.</li><li>Giornata senza vento e luce uniforme: i rami che si muovono diventano sfocati.</li><li>Tieni in vista terreno e sfondo: servono a capire dove sei.</li><li>Niente zoom, e resta alla stessa distanza.</li><li>Servono almeno 40 foto ben distribuite: sotto le 30 il giro può restare incompleto.</li><li>Prendi anche la cima: ciò che non si vede in più foto non viene ricostruito.</li><li>Pianta spoglia: con le foglie i rami restano nascosti.</li></ul></details>
 <div class="riga2"><b>Qualità dello splat</b><div class="seg" id="qualita" role="group" aria-label="Qualità dello splat"></div></div>
+<label class="riga2 tieni" for="tieni"><span><b>Conserva il video originale</b><span class="mut pic" id="tieni-t"></span></span><input type="checkbox" id="tieni" checked></label>
 <p id="striph" hidden style="font-size:15px">Tocca una foto per toglierla.</p><div class="strip" id="strip" hidden></div><button class="b3" id="svuota" hidden>Elimina tutte le foto</button></div>
 <div class="piede"><p id="stato" style="font-size:15px"></p><button class="b1" id="parti">Ricostruisci la pianta</button></div></div>
 <div id="f-lavoro" class="lav" hidden><div id="antebox" hidden><figure><canvas id="ante"></canvas><figcaption>Splat</figcaption></figure><figure><img id="antef" alt=""><figcaption>La tua foto</figcaption></figure></div><div id="ricon" hidden><b id="ricon-t"></b><div id="ricon-g"></div><p class="mut">Se ho preso la pianta sbagliata, tocca il suo tronco in una di queste foto: ricomincio da lì.</p></div><ol id="fasi" class="fasi" role="status"></ol><p class="mut">Tutto il calcolo avviene sul tuo dispositivo. Tieni aperta questa pagina e lo schermo acceso.</p><button class="b3" id="ora-basta" hidden></button><button class="b2" id="interrompi">Interrompi</button></div>
 <div id="f-mappa" class="lav" hidden><svg id="mappa" viewBox="0 60 320 216" role="img" aria-label="Le posizioni da cui hai scattato e i punti ricostruiti"></svg><h3 id="mtit" style="font-size:28px"></h3><div id="mtesto"></div><button class="b1" id="continua">Crea lo splat</button><button class="b2" id="aggiungi">Aggiungi foto</button></div></dialog>
 
 <script src="vendor/three.min.js"></script>
-<script src="modello.js?v=3"></script><script src="specie.js?v=3"></script><script src="piani.js?v=3"></script><script src="esempio.js?v=3"></script><script src="esempio_splat.js?v=3"></script><script src="tua_magnolia.js?v=3"></script><script src="scheletro.js?v=3"></script><script src="vista3d.js?v=3"></script><script src="relazione.js?v=3"></script><script src="app.js?v=3"></script>
+<script src="archivio.js?v=31"></script><script src="modello.js?v=31"></script><script src="specie.js?v=31"></script><script src="piani.js?v=31"></script><script src="esempio.js?v=31"></script><script src="esempio_splat.js?v=31"></script><script src="tua_magnolia.js?v=31"></script><script src="scheletro.js?v=31"></script><script src="vista3d.js?v=31"></script><script src="relazione.js?v=31"></script><script src="app.js?v=31"></script>
 </body></html>
