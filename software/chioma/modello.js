@@ -90,7 +90,7 @@ function caduti(rami,tagli){const f={},m={};for(const c of tagli)if(m[c.ramo]===
 const quota=(rm,cad)=>{let t=0,v=0;for(const r of rm){t+=r.peso;const g=cad[r.b];if(g!=null&&r.t>=g)v+=r.peso}return t?v/t:0};
 
 /* rami non parenti che passano troppo vicini */
-function sfregamenti(rami){const o=[];for(let i=0;i<rami.length;i++)for(let j=i+1;j<rami.length;j++){const a=rami[i],b=rami[j];if(a.su===b.id||b.su===a.id)continue;let m=1e9,ta=0,tb=0;for(let x=0;x<=14;x++)for(let y=0;y<=14;y++){const s=x/14,t=y/14;if(a.su&&a.su===b.su&&(s<.3||t<.3))continue;if(!a.su&&!b.su&&(s<.4||t<.4))continue;const d=len(sub(punto(a,s),punto(b,t)));if(d<m){m=d;ta=s;tb=t}}if(m<raggio(a,ta)+raggio(b,tb)+.012)o.push([a.id,b.id,+ta.toFixed(2),+tb.toFixed(2)])}return o}
+function sfregamenti(rami){const o=[];for(let i=0;i<rami.length;i++)for(let j=i+1;j<rami.length;j++){const a=rami[i],b=rami[j];if(a.su===b.id||b.su===a.id)continue;/* due rami che nascono vicini si toccano per forza all'attacco: conta solo se si incontrano piu' in la' */const vb=a.su&&vicino(b,punto(a,0))[1]<raggio(b,.2)+.06?.4:0,va=b.su&&vicino(a,punto(b,0))[1]<raggio(a,.2)+.06?.4:0;let m=1e9,ta=0,tb=0;for(let x=0;x<=14;x++)for(let y=0;y<=14;y++){const s=x/14,t=y/14;if(s<vb||t<va)continue;if(a.su&&a.su===b.su&&(s<.3||t<.3))continue;if(!a.su&&!b.su&&(s<.4||t<.4))continue;const d=len(sub(punto(a,s),punto(b,t)));if(d<m){m=d;ta=s;tb=t}}if(m<raggio(a,ta)+raggio(b,tb)+.012)o.push([a.id,b.id,+ta.toFixed(2),+tb.toFixed(2)])}return o}
 
 /* OBJ in metri, Z in alto come Rhino: un oggetto per ramo più un disco per taglio */
 function obj(rami,tagli,H,cad){const L=['# Potatura da foto - unita: metri, Z in alto'];let n=1;

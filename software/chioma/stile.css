@@ -86,3 +86,6 @@ input[type=range]{width:100%;height:36px;accent-color:var(--leaf);display:block}
 .fasi{list-style:none;padding:0;display:grid;gap:10px}.fasi li{padding-left:34px;position:relative;color:var(--mut)}.fasi li::before{content:"";position:absolute;left:0;top:1px;width:20px;height:20px;border-radius:50%;border:2px solid var(--s3)}.fasi .ok::before{background:var(--leaf);border-color:var(--leaf)}.fasi .ora{color:var(--ink);font-weight:600;font-size:18px}.fasi .ora::before{border-color:var(--ink);background:var(--ink)}.fasi span{display:block;font-size:15px;font-weight:400}#mtesto p+p{margin-top:8px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media(min-width:680px){.azioni>*{flex:0 1 auto}.carta .senza-f{aspect-ratio:16/11;height:auto}.cerca{max-width:560px}}
+
+/* cosa ha riconosciuto in ogni foto */
+#ricon{display:grid;gap:10px}#ricon b{font-size:1.05rem}#ricon-g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}#ricon-g button{padding:0;border:0;background:#000;border-radius:10px;overflow:hidden;cursor:crosshair;display:block;min-height:0}#ricon-g button:disabled{opacity:.45}#ricon-g canvas{display:block;width:100%;height:100%;object-fit:cover;aspect-ratio:3/4}#ricon[hidden]{display:none}
