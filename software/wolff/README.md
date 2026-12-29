@@ -1,0 +1,126 @@
+# Wolff
+
+The lightest shape that holds. Load a part, tap where it is held and where it is loaded, and Wolff carves the shape, grades the walls and the infill, and writes the print file. It runs entirely in the browser: the part never leaves your computer.
+
+*Ottimizzazione topologica e infill dosato sui carichi, nel browser. Interfaccia in inglese e in italiano.*
+
+The name comes from Julius Wolff, who described in 1892 how bone grows where it is loaded and withdraws where it is not.
+
+## What it does
+
+1. **Shape.** Topology optimisation of the whole part, inside the original or in the space around it. Body, wall thickness and infill density are optimised together, because a branch full of light infill is not worth the same as a solid one. The supports the shape would need count as weight too, so there are as few as pay off. You can also rule them out, or ignore them.
+2. **Surface.** The result is rounded to what the nozzle can follow: no teeth, no slivers, fillets where branches meet, original faces in place. A workshop refines it further: sliders for the whole part, a brush that smooths, adds or removes in single spots, undo, and maps of thickness and overhangs. Slender branches never wear through, whatever the settings. The edited part is graded and checked again.
+3. **Infill.** Density and wall thickness are graded voxel by voxel with exact gradients, for every load at once.
+4. **Check.** The finished body is simulated again on a finer grid, and weak spots get material exactly there. Buckling, fatigue and loads that lean from the drawn direction are measured too.
+5. **Keep and compare.** Every finished version is saved by itself and can be renamed, reopened, refined and exported later. Put any of them next to each other, also from different parts: a table with the best value of each line, the parts turning together, or two in the same place with a curtain between them.
+6. **Files.** A `.wolff` project to reopen or send, G-code with supports, 3MF with density zones, STL and 3MF of the new shape, DXF and JSON curves for Rhino and Grasshopper, solid lattices for powder and resin, VTI fields for ParaView, and a report.
+
+Faces and holes you select, and every other hole, stay where you drew them; only their edges are rounded.
+
+Fourteen ready-made parts have their sizes on sliders, with holds and loads already in place: wall bracket, shelf support, lever, bell crank, connecting rod, hook, handle, pipe support, drone arm, beam, foot, and three joints for tubes that grow like branches and bones.
+
+| Infill | Filament | Powder, resin |
+|---|---|---|
+| Gyroid, Diamond, Schwarz P, I-WP, Neovius, Fischer-Koch S, Lidinoid | yes | yes |
+| Spinodal | yes | yes |
+| Differential growth | yes | yes |
+| Principal stress lines | yes | no |
+| Closed-cell Voronoi | yes | no |
+| BCC, octet, Kelvin struts | no | yes |
+
+## Results on the built-in examples
+
+PLA with the values of Bambu Lab's data sheet, gyroid, safety factor 3, "Balanced" precision, as few supports as possible. The standard print is the lighter of two: same part with more uniform infill, or with more walls, until it is as strong.
+
+| Part | Solid | Standard print | Your shape, graded infill | New shape, graded infill | Supports | Saved against standard |
+|---|---|---|---|---|---|---|
+| Wall bracket, 1500 N | 209.7 g | 73.0 g | 47.0 g | **44.1 g** | 0 g | 40 % |
+| Lever, 180 N | 68.4 g | 35.0 g | 22.1 g | **20.2 g** | 0.2 g | 42 % |
+| Hook, 300 N | 77.2 g | 43.3 g | 27.0 g | **19.7 g** | 0 g | 55 % |
+| Foot, 6000 N in compression | 121.2 g | 59.8 g | **52.6 g** | shape kept | 0 g | 12 % |
+| Pipe support, 900 N and 350 N | 148.8 g | 35.8 g | 36.1 g | **26.4 g** | 0.6 g | 26 % |
+| Branch joint, 4 × 500 N | 389.0 g | 84.1 g | 74.4 g | **51.4 g** | 13.7 g | 39 % |
+| Corner joint, two situations | 258.1 g | 51.8 g | 52.2 g | **33.1 g** | 12.2 g | 36 % |
+
+Version 2.1.2, with the faces and loads the page itself proposes; 2 to 4 minutes each on two cloud cores. The bracket ran in Chrome, the others in Node. Rounding differs a little from one browser to the next, and the search can then settle on a slightly different shape: the bracket came out between 41.8 and 44.1 g over seven runs with almost the same faces and load. For the foot, a plain column in compression, carving brings nothing, so Wolff keeps the original shape and grades its infill. All weights are calculated, not weighed. Version 1.0 used stronger PLA values, so its table cannot be compared with this one.
+
+## Run it
+
+There is no build step. Serve the folder and open `index.html`:
+
+```sh
+python3 -m http.server 8000
+```
+
+Saved versions live in the browser's own storage (IndexedDB). They hold the design, not the triangles, so one takes some tens of kilobytes and comes back exactly as it was. When the page runs as a Claude artifact it also keeps a copy in the private space of the person who uses it, which makes it available on other devices; `src/library.js` is the only file that knows about this.
+
+Tests need Node 20 or later:
+
+```sh
+node test/run.js        # physics, gradients, geometry and files, about 10 minutes
+node test/resolved.mjs  # the calculation against the real lattice geometry, needs 2 GB of memory
+```
+
+To change the solver, edit `engine/fem.c` or `engine/geo.c` and run `sh engine/build.sh` (clang and wasm-ld). It regenerates the `src/*-wasm.js` files. `node tools/bake-demo.mjs` records the opening scene again, `tools/bake-thumbs.py` the pictures of the ready-made parts.
+
+## How accurate it is
+
+| Check | Result |
+|---|---|
+| Cantilever deflection against Timoshenko theory | within 1 % |
+| Column buckling against Euler | within 0.3 % |
+| Gradients of strength, mass and supports against finite differences | relative error under 0.4 % |
+| Finished parts against direct simulation of every lattice wall | movement within 3 %, weight 1 to 3 % higher, safety factor 4 to 7 % lower |
+| Same design on the finer grid of the check | safety factor between 9 % lower and 1 % higher; the lower one is reported |
+| Mass of the toolpath against the calculated mass | within 5 % |
+
+These compare calculations with calculations. **No printed part has been tested yet.** Results from physical tests are the most useful contribution you can make.
+
+A shape carved for one load is weaker against others. On the examples a load leaning by 10 degrees takes a safety factor of 3 down to about 2, on the space-frame node to 1.5. The app measures this for every result and can design for leaning loads.
+
+See [docs/method.md](docs/method.md) for the method, its assumptions and its limits.
+
+## Printers
+
+The Print step knows 24 machines: size, temperatures, chamber, speeds. It sets line width and layer height from the nozzle, warns when part, material and machine do not match, and estimates print time.
+
+Bambu Lab machines need a reference file for G-code: slice anything with your own printer and filament, export it, and load it in the result page. Wolff keeps your start and end sequences, moves the bed-levelling area and the final Z moves to fit the new part, and replaces the toolpath. The same works for any printer sliced with OrcaSlicer or PrusaSlicer. MK4S, MK3S+, MINI+ and Marlin machines such as the Ender 3 also have a built-in sequence.
+
+The G-code has been checked by parsing it, not on a machine. Look at it in your slicer's preview and watch the first layers.
+
+## Code map
+
+| Path | Role |
+|---|---|
+| `engine/fem.c` | Multigrid finite-element core, WebAssembly with SIMD |
+| `src/study.js` | Voxels, loads, supports, stresses, safety factor |
+| `src/topology.js`, `src/coupled.js`, `src/mma.js` | Shape: density topology optimisation, then body, walls and infill together |
+| `src/optimize.js`, `src/grade.js`, `src/failure.js` | Grading of infill and walls inside a given shape |
+| `src/surface.js`, `src/shape.js` | From densities to a closed body that keeps the original faces |
+| `engine/geo.c`, `src/finish.js` | Finished surface on a distance field: smoothing, rounding, fillets, brush, mesh |
+| `src/supports.js` | Supports as few as the slices allow |
+| `src/models.js` | Ready-made parts with sizes on sliders |
+| `src/materials.js`, `src/printers.js` | 21 materials with their sources, 24 machines |
+| `src/pipeline.js`, `src/runs.js` | The whole job, in a worker or in Node, and several of them at once |
+| `src/patterns/`, `src/laws.js` | Pattern generators and their mechanical laws |
+| `src/toolpath.js`, `src/gcode.js`, `src/threemf.js`, `src/curves.js`, `src/solidify.js` | Print files |
+| `src/library.js`, `src/box.js` | Saved versions and project files |
+| `src/versions.js`, `src/editor.js` | Reopening and comparing versions; the surface workshop |
+| `src/app.js`, `src/core.js`, `src/select.js`, `src/i18n.js` | The rest of the interface |
+| `src/viewer.js`, `src/flow.js` | 3D stage; the shape that changes without jumping while it is optimised |
+| `tools/` | Homogenisation of the unit cells, recording of the opening scene |
+
+## Work it builds on
+
+Methods re-implemented from papers, no code taken:
+
+- Wu, Clausen, Sigmund 2017, [minimum compliance topology optimization of shell-infill composites](https://doi.org/10.1016/j.cma.2017.08.018), and Clausen, Aage, Sigmund 2015, for skin and infill in one problem
+- Langelaar 2016, [layer-by-layer filter for self-supporting parts](https://doi.org/10.1016/j.addma.2016.06.010)
+- Svanberg 1987, method of moving asymptotes
+- Bean, Lopez-Anido, Vel 2022, for the gyroid law used as a check
+
+Projects worth knowing: [Strecs3D](https://github.com/tomohiron907/Strecs3D) gives a part slicer density zones from its stress, [SGLDBench](https://arxiv.org/abs/2501.03068) compares stress-guided lightweight designs.
+
+## Licence
+
+MIT. Bundled libraries keep their own licences: three.js, fflate (MIT), earcut (ISC), clipper-lib (Boost), manifold-3d (Apache 2.0), occt-import-js (LGPL 2.1, loaded as a separate file).

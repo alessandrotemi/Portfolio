@@ -1,0 +1,45 @@
+// What all parts of the page share: its state, the numbers behind a version, and the pieces the panel is made of.
+import { MODELS, defaults } from './models.js';
+import { MATERIALS } from './materials.js';
+import { MACHINES } from './printers.js';
+import { limitsFor } from './pipeline.js';
+import { num } from './chart.js';
+import { t, getLang } from './i18n.js';
+
+export const $ = i => document.getElementById(i), all = (q, r = document) => [...r.querySelectorAll(q)];
+export const DEFAULTS = { tech: 'fdm', machine: 'a1', nozzle: 0.4, grain: 1, pace: 1, material: 'pla', pattern: 'gyroid', goal: 'weight', sf: 2, uniform: 25, cycles: 0, buckling: true, lean: false, shape: 'organic', supports: 'few', keepDepth: 2.5, member: 0, room: 15, precision: 'balanced', w: 0.45, lh: 0.2, walls: 2, wallsMax: 8, skins: 4, rmin: 10, rmax: 50, skin: 1.2, skinMax: 4, wall: 0.8, angle: 24, custom: {} };
+export const FRESH = { fixed: [], open: [], cur: 0, tool: null, rank: null, error: '', said: {}, edit: null, model: null };
+export const LIBRARY = 5; // the step that shows what was saved
+export const S = { ...FRESH, step: 0, mesh: null, name: '', face: null, cases: [], p: { ...DEFAULTS }, run: 0, project: '', compare: false, among: null, duel: null, by: 'total', rev: 0, view: 'shape', tab: 'sum', cut: {}, axis: 1, layer: 1, template: null, details: {}, vary: '', marked: new Set(), picks: { shape: ['organic', 'grow', 'keep'], supports: ['none', 'few', 'free'], pattern: ['gyroid', 'diamond', 'fischer'], material: [] } };
+// filled in by app.js: { view, runs, library, geo, draw, stage, ... }
+export const app = {};
+export const run = () => app.runs.get(S.run);
+
+export const mat = (p = S.p) => ({ ...MATERIALS[p.material], ...p.custom });
+// settings as the page shows them -> as the pipeline takes them
+export const toJob = p => ({ ...p, supports: p.tech === 'sls' ? 'none' : p.supports, rmin: p.rmin / 100, rmax: p.rmax / 100, uniform: p.uniform / 100, custom: { ...p.custom } });
+export const rangeOf = p => ({ rmin: p.rmin, rmax: limitsFor(p).rmax });
+
+/* ---------- the panel ---------- */
+export const btn = (act, text, cls = 'small', more = '') => `<button class="${cls}" data-act="${act}" ${more}>${text}</button>`;
+export const seg = (act, list, cur, cls = '') => `<div class="seg ${cls}" role="group">${list.map(([k, n]) => `<button data-act="${act}:${k}" aria-pressed="${String(k) === String(cur)}">${n}</button>`).join('')}</div>`;
+export const chips = (act, list, on) => `<div class="chips">${list.map(([k, n]) => `<button data-act="${act}:${k}" aria-pressed="${on(k)}">${n}</button>`).join('')}</div>`;
+export const fold = (k, title, inner) => `<details data-fold="${k}" ${S.details[k] ? 'open' : ''}><summary>${title}</summary>${inner}</details>`;
+// a question with its present answer: one line until somebody taps it, and only one open at a time
+export const line = (k, title, value, inner, group = 'print') => `<details class="ask" name="${group}" data-fold="${k}" ${S.details[k] ? 'open' : ''}><summary><span>${title}</span><b>${value}</b></summary><div>${inner}</div></details>`;
+export const sized = (v, st, unit) => num(+v, st < 0.1 ? 2 : st < 1 ? 1 : 0) + (unit ? (unit === '°' || unit === '%' ? '' : ' ') + unit : '');
+export const slider = (act, k, text, sub, lo, hi, st, v, unit) => `<div class="slide"><div class="field"><label for="${act}_${k}">${text}${sub ? `<small>${sub}</small>` : ''}</label><output id="${act}_${k}_v">${sized(v, st, unit)}</output></div><input type="range" id="${act}_${k}" data-${act}="${k}" data-unit="${unit}" min="${lo}" max="${hi}" step="${st}" value="${v}" style="--at:${100 * (v - lo) / (hi - lo)}%"></div>`;
+export const hours = m => m >= 60 ? t('hm', { h: Math.floor(m / 60), m: Math.round(m % 60) }) : t('min', { m: Math.max(1, Math.round(m)) });
+export const day = ms => { const d = new Date(ms), n = new Date(), l = getLang() === 'it' ? 'it-IT' : 'en-GB', near = d.toDateString() === n.toDateString(); return near ? d.toLocaleTimeString(l, { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString(l, { day: 'numeric', month: 'short', ...(d.getFullYear() === n.getFullYear() ? {} : { year: 'numeric' }) }); };
+
+/* ---------- versions and their names ---------- */
+export const partName = (q = S) => q.model ? t(q.model.key) : q.name || t('partTitle');
+export const optionName = (k, v) => k === 'shape' ? t('shape_' + v) : k === 'supports' ? t('sup_' + v) : k === 'pattern' ? t(v) : MATERIALS[v].name;
+export const runName = r => r.title ? r.title : r.option ? (r.option[0] === 'supports' ? t('run_' + r.option[1]) : optionName(...r.option)) + (r.touchUp ? ', ' + t('touched') : '') : t(r.touchUp ? 'versionE' : 'version', { n: r.no });
+export const NAMES = { shape: v => t('shape_' + v), supports: v => t('sup_' + v), pattern: v => t(v), material: v => MATERIALS[v].name, sf: v => num(v), precision: v => t(v), machine: v => MACHINES[v].name, nozzle: v => num(v, 1) + ' mm', lh: v => num(v, 2) + ' mm', goal: v => t(v === 'weight' ? 'goalWeight' : 'goalStiff'), cycles: v => t({ 0: 'c0', 1000: 'c1e3', 10000: 'c1e4', 100000: 'c1e5', 1000000: 'c1e6' }[v]), lean: v => t(v ? 'yes' : 'no') };
+export const LABEL = { shape: 'l_shape', supports: 'supQ', pattern: 'patQ', material: 'matQ', sf: 'l_sf', precision: 'timeQ', machine: 'printerQ', nozzle: 'nozzle', lh: 'lh', goal: 'goal', cycles: 'cycles', lean: 'l_lean' };
+export const total = r => r.result.mass + (r.result.print?.support || 0), moves = r => Math.max(...r.result.cases.map(c => c.dmax));
+export const isDone = r => r.state === 'done';
+// loads of a version, to know whether two of them can be compared at all
+export const loadsKey = r => JSON.stringify((r.cases0raw || r.setup).map(c => [!!c.grav, c.loads.map(l => [l.kind, l.kind === 'pressure' ? 0 : l.dir, l.value])]));
+export { MODELS, MATERIALS, MACHINES, defaults };

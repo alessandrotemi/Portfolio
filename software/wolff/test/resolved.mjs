@@ -1,0 +1,13 @@
+// node test/resolved.mjs : the calculation against a direct simulation of the finished geometry, lattice wall by lattice wall.
+// The design is made by the normal pipeline, turned into the solid that would be printed in powder, and solved again on
+// voxels small enough to see every wall. Needs about 2 GB of memory and a few minutes.
+import { buildModel } from '../src/models.js'; import { Study } from '../src/study.js'; import { solidify } from '../src/solidify.js'; import { runJob } from '../src/pipeline.js'; import { patches } from '../src/features.js';
+const P = { tech: 'sls', material: 'pa12', custom: { ez: 1, sz: 48 }, goal: 'weight', sf: 3, w: .45, lh: .2, walls: 2, wallsMax: 6, skins: 4, rmin: .2, rmax: .5, precision: 'fast', supports: 'none', keepDepth: 2.5, buckling: false, cycles: 0, skin: 1.2, skinMax: 3 };
+const list = process.argv[2] ? [process.argv.slice(2)] : [['lever', 'gyroid', 'keep'], ['lever', 'gyroid', 'organic'], ['hook', 'gyroid', 'organic'], ['beam', 'diamond', 'organic']], cells = 700000;
+for (const [ex, pattern, shape] of list) {
+  const st = await buildModel(ex), { mesh } = st, used = new Set([...st.fixed, ...st.cases.flatMap(c => c.loads)].flatMap(q => [...q.tris])), keep = patches(mesh).filter(q => q.type === 'hole' && !q.tris.some(t => used.has(t))).map(q => q.tris);
+  const r = await runJob({ mesh, fixed: st.fixed, cases: st.cases.map((c, i) => ({ name: String(i + 1), ...c })), open: [], keep, p: { ...P, pattern, shape } }, async () => {}), M = await solidify(r.S, r.s, { wall: .9, res: .34 }), all = join(M.meshes);
+  const F = new Study({ mesh: all, fixed: r.job.fixed, cases: r.job.cases, mat: r.mat, pattern: 'gyroid', limits: { ...r.limits, tmax: 1 }, useBuckling: false, target: cells }); await F.init(); const U = F.uniform(1, 9), B = await F.evaluate(U, { tol: 1e-5, maxit: 500 });
+  const u = r.result; console.log(ex, pattern, shape, '| voxels', F.ne, 'of', F.g.h.toFixed(2), 'mm | mass: calculation', u.mass.toFixed(2), 'real', F.mass(U).toFixed(2), '| movement: calculation', u.cases[0].dmax.toFixed(3), 'real', B.dmax[0].toFixed(3), '| stiffness real / calculation', (u.C / B.C[0]).toFixed(3), '| safety: calculation', u.sf.toFixed(2), 'real, worst voxel groups', B.sf.toFixed(2));
+}
+function join(ms) { const nv = ms.reduce((a, m) => a + m.pos.length, 0), nt = ms.reduce((a, m) => a + m.tri.length, 0), pos = new Float32Array(nv), tri = new Uint32Array(nt); let a = 0, b = 0; for (const m of ms) { pos.set(m.pos, a); for (let i = 0; i < m.tri.length; i++) tri[b + i] = m.tri[i] + a / 3; a += m.pos.length; b += m.tri.length; } return { pos, tri }; }
