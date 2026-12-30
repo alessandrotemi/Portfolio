@@ -2087,14 +2087,14 @@ function buildPage() {
   // the project under the pointer, or under the keyboard, is shown beside the list: each picture is laid over the last one from the bottom
   // last line of the index: the work that lives on another site
   // the software section: its own page, on this site
-  const soft = h('a', 'more soft', '<i style="--img:url(img/cv_software-4.webp)"></i><span class="tt"><span class="t">Software</span><span class="d">Lighter 3D printed parts, trees surveyed in 3D</span></span><span class="status">Live demos</span><span class="y"></span>');
+  const soft = h('a', 'more soft', '<i style="--img:url(img/cv_software-5.webp)"></i><span class="tt"><span class="t">Software</span><span class="d">Lighter 3D printed parts, trees surveyed in 3D</span></span><span class="status">Live demos</span><span class="y"></span>');
   soft.href = 'software/'; soft.dataset.ic = 'next'; soft.setAttribute('aria-label', 'Software: Wolff, for 3D printed parts shaped by their loads, and Chioma, a 3D tree survey app'); ix.append(soft);
   const more = h('a', 'more', '<i style="--img:url(img/cv_other.webp)"></i><span class="tt"><span class="t">Other projects</span><span class="d">Music tools that run in the browser</span></span><span class="status">On DocLAB</span><span class="y"></span>');
   more.href = 'https://doclab.alessandro-temi.com/'; more.target = '_blank'; more.rel = 'noopener'; more.dataset.ic = 'out'; more.setAttribute('aria-label', 'Other projects, music tools on DocLAB, opens in a new tab'); ix.append(more);
   const pvw = h('a', 'ixp', '<span class="fr"></span><span class="cp"><b></b><span></span></span>'); pvw.tabIndex = -1; pvw.setAttribute('aria-hidden', 'true'); ix.after(pvw);
   const fr = pvw.querySelector('.fr'), rows = [...ix.children]; let sel = -1;
   const pick = i => { if (i === sel) return; const p = PROJECTS[i], first = sel < 0, x = rows[i], sw = x === soft, l = h('i'); sel = i; rows.forEach((r2, k) => r2.classList.toggle('sel', k === i));
-    l.style.setProperty('--img', `url(img/cv_${p ? p.cover : sw ? 'software-4' : 'other'}.webp)`); if (p) l.style.setProperty('--pos', p.coverPos); fr.append(l); pvw.href = p ? '#' + p.id : x.href; pvw.target = p || sw ? '' : '_blank'; pvw.rel = 'noopener'; pvw.querySelector('b').textContent = p ? p.scale : sw ? 'Wolff and Chioma' : 'Music tools'; pvw.querySelector('.cp span').textContent = p ? p.status[1] : sw ? 'Live 3D demos' : 'Opens in a new tab';
+    l.style.setProperty('--img', `url(img/cv_${p ? p.cover : sw ? 'software-5' : 'other'}.webp)`); if (p) l.style.setProperty('--pos', p.coverPos); fr.append(l); pvw.href = p ? '#' + p.id : x.href; pvw.target = p || sw ? '' : '_blank'; pvw.rel = 'noopener'; pvw.querySelector('b').textContent = p ? p.scale : sw ? 'Wolff and Chioma' : 'Music tools'; pvw.querySelector('.cp span').textContent = p ? p.status[1] : sw ? 'Live 3D demos' : 'Opens in a new tab';
     const done = () => { while (fr.children.length > 1 && fr.lastElementChild === l) fr.firstElementChild.remove(); };
     if (first || REDUCED || !l.animate) done(); else l.animate([{ clipPath: 'inset(100% 0 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 380, easing: 'cubic-bezier(.77,0,.175,1)' }).onfinish = done; };
   rows.forEach((r2, i) => { r2.addEventListener('pointerenter', () => pick(i)); r2.addEventListener('focus', () => pick(i)); });

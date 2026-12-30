@@ -34,6 +34,8 @@ A plain topology optimisation followed by infill was tried first. On a slender b
 
 Faces of the original that already hang stay as drawn and get supports in every case. The supports in the G-code are planned from the slices: slopes over 40 degrees from the plate and bridges under 6 mm need nothing, the rest gets columns that taper towards the plate, with a dense roof one layer short of the part.
 
+**When it stops.** Taking material away goes on only as long as the part still holds the load times the safety factor, from the drawn direction and from the directions around it (see *Leaning loads*). Branches also have a least thickness: enough for the walls on both sides with infill between them, and more on larger parts. *Light* takes 4.5 % of the size of the part (square root of its two largest sides multiplied), *Sturdy* 7 %, *Extra sturdy* 10 %. Openings narrower than 90 % of a branch are closed, because they save little and print badly. If even the untouched part cannot hold the load, the search does not start at all: the app says how much the part can take and what would help.
+
 **Real bodies.** Density turns into a closed surface that can be printed (next section). Half-present material can vanish in this step. Each candidate is therefore judged by the strength of its real body, sharpened, and judged again. The best real body wins. Pads that carry their own load but touch nothing are joined to the rest, so the part comes out in one piece. If the original shape with graded infill is lighter, you get that one, and the app says so.
 
 ## Finished surface
@@ -44,7 +46,7 @@ Everything happens on a signed distance field, on a grid as fine as the line wid
 2. Brush strokes are applied in the order they were made. *Smooth* blends towards a smoothed copy, *Add* and *Remove* move the surface by a few tenths of a millimetre per touch. Added material may stick out of the original part, but not under the plate.
 3. The result is intersected with the original part, with a soft blend where new surfaces meet original faces.
 4. Outer edges are rounded by an opening with a radius of 1.8 line widths or 3 layers, whichever is larger. This removes teeth and ridges too thin for the nozzle. Thin walls that carry load are thickened to a printable width instead. Larger radii, set in the workshop, come from a smoothed field that only takes material away, so walls thinner than the radius survive.
-5. Inner corners get a fillet 1.6 times that radius. Gaps narrower than a larger fillet stay open. The weight taken away by the rounding is given back evenly.
+5. Inner corners get a fillet of 1.6 times the radius above or 45 % of the branch thickness, whichever is larger. Openings too narrow to be worth it close. Then branches, walls and necks thinner than 85 % of the thickness asked for are filled up to it along their middle. Gaps narrower than a larger fillet stay open. The weight taken away by the rounding is given back evenly.
 6. With strong settings, the inner part of every slender branch is put back at the end, so several effects together cannot break the part.
 7. A light smoothing half a millimetre wide removes the marks of the grid. Dual marching cubes and a projection onto the original faces make the mesh: closed, without slivers, original faces exactly in place up to their rounded edges.
 
@@ -70,11 +72,11 @@ The result is very stiff along Z and soft in the plane. The model says so, and t
 
 Skin: the larger of von Mises stress over strength, and stress across layers over layer strength. Infill: a quadratic criterion with separate strengths along X, Z and in shear, plus wall buckling.
 
-Voxels within about 2.5 mm of supports and loads are excluded, as is the 0.2 % most stressed volume, because a grid creates false peaks at corners. **Real peaks at sharp notches and around holes used as supports are therefore not captured.**
+Stresses are averaged within a radius of 2.4 mm before they are read. Printed PLA does not feel narrower peaks either: Ahmed and Susmel (2018) measured a critical distance of 4.6 mm, so the smaller radius is on the safe side. Voxels within about 2.5 mm of supports and loads are excluded, and so is the rim of flat faces that are held rigidly, up to three quarters of a branch: a perfectly rigid support creates an endless peak there that no real one has. The most stressed 0.2 % of the volume is left out as well, but never more than a fifth of a branch thickness cubed, so that a weak branch cannot hide in it. **Real peaks at sharp notches and around holes used as supports are therefore not captured.**
 
 Fatigue lowers the allowed stress with an S-N curve. PLA uses the reference curve of Ezeh and Susmel (2018): 10 % of tensile strength at 2 million cycles, slope 5.5. PA12 uses 17 % (*Polymers* 18 (2026) 302). The other materials reuse the PLA curve as an assumption.
 
-**Leaning loads.** Every result is also evaluated with the force tilted by 10 and 20 degrees in four directions. The option for leaning loads replaces each load with three, tilted by 14 degrees, during the whole optimisation.
+**Leaning loads.** No real load comes exactly from the drawn direction, and a shape carved for a single direction is surprisingly weak in the others. Every force is therefore solved together with two sideways forces, and the part has to hold in the four combinations of the drawn load with 26 % of it from either side (14 % with *Light*). That covers 10 degrees in every direction and 15 degrees along the two sideways ones, half as much with *Light*. Since solutions add up, four situations cost three solutions. The rule can be switched off in the advanced settings. Every result is then evaluated with the force tilted by 10 and 20 degrees in eight directions.
 
 ## Not included
 

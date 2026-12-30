@@ -5,14 +5,15 @@ import fs from 'node:fs';
 import { buildModel } from '../src/models.js';
 import { patches } from '../src/features.js';
 import { shape } from '../src/shape.js';
-import { limitsFor, material, memberFor } from '../src/pipeline.js';
-import { finishFor, finish, Geo } from '../src/finish.js';
+import { limitsFor, material, memberFor, finishTo } from '../src/pipeline.js';
+import { finish, Geo } from '../src/finish.js';
 import { preview } from '../src/surface.js';
+import { bounds } from '../src/geometry.js';
 import { gzipSync } from '../vendor/fflate.js';
 const { mesh: m, fixed, cases } = await buildModel('bracket'), st = { fixed, cases: cases.map((c, i) => ({ name: String(i + 1), ...c })) }, keep = patches(m).filter(q => q.type === 'hole').map(q => q.tris), F = [];
-const p = { tech: 'fdm', material: 'pla', sf: 3, w: .45, lh: .2, walls: 2, wallsMax: 8, rmin: .1, rmax: .5 }, limits = limitsFor(p), mat = material(p);
+const p = { tech: 'fdm', material: 'pla', build: 'normal', sf: 3, w: .45, lh: .2, walls: 3, wallsMax: 12, rmin: .15, rmax: .5 }, limits = limitsFor(p), mat = material(p), member = memberFor(p, bounds(m).size);
 const effort = { coarse: 30000, starts: [0.4], explore: 0, finish: 60, fine: 0 };
-const r = await shape({ mesh: m, ...st, keep }, { mat, limits, pattern: 'gyroid', sf: 3, cycles: 0, buckling: false, effort, member: memberFor(p), keep: 2.5, overhang: false, props: 0.6, finish: finishFor(p) }, async q => { F.push(preview(q.S, q.phi)); });
+const r = await shape({ mesh: m, ...st, keep }, { mat, limits, pattern: 'gyroid', sf: 3, cycles: 0, buckling: false, lean: Math.sin(Math.PI / 12), effort, member, keep: Math.max(2.5, 0.45 * member), overhang: false, props: 0.6, finish: finishTo(p, member) }, async q => { F.push(preview(q.S, q.phi)); });
 // worked out on half the cell and then thinned, so that the coarse picture keeps the smooth surface of the fine one
 const half = q => { const mid = z => Math.abs(((z - q.org[2]) / (2 * q.h) % 1 + 1) % 1 - 0.5), b = [0, 1].map(c => mid(0 - c * q.h) + mid(Math.max(...m.pos.filter((_, i) => i % 3 === 2)) - c * q.h)), c = b[1] < b[0] ? 1 : 0; // flat faces are drawn best halfway between two grid planes
   const n = [Math.ceil(q.nx / 2), Math.ceil(q.ny / 2), Math.ceil((q.nz - c) / 2)], take = a => { const o = new Float32Array(n[0] * n[1] * n[2]); let g = 0; for (let k = 0; k < n[2]; k++) for (let j = 0; j < n[1]; j++) for (let i = 0; i < n[0]; i++) o[g++] = a[2 * i + q.nx * (2 * j + q.ny * (2 * k + c))]; return o; }; return { f: take(q.f), block: take(q.block), nx: n[0], ny: n[1], nz: n[2], h: 2 * q.h, org: [q.org[0], q.org[1], q.org[2] + c * q.h] }; };

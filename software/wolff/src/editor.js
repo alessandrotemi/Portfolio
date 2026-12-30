@@ -1,16 +1,16 @@
 // The surface workshop: sliders for the whole part, a brush for single spots, maps that show what will not print well.
 // Every change is an instruction kept with the version, never a change to the triangles, so it can be undone, saved and
 // drawn again at any fineness.
-import { $, all, S, app, run, btn, seg, chips, slider, sized, fold } from './core.js';
-import { finishFor } from './finish.js';
+import { $, all, S, app, run, btn, seg, chips, slider, sized, fold, branch } from './core.js';
+import { finishTo } from './pipeline.js';
 import { bounds } from './geometry.js';
 import { num } from './chart.js';
 import { t } from './i18n.js';
 import { awake } from './versions.js';
 
-const KNOBS = [['smooth', 'edSmooth', 0, 8, 0.1], ['edge', 'edEdge', 0, 4, 0.05], ['inner', 'edInner', 0, 6, 0.1], ['grow', 'edGrow', -0.8, 3, 0.05]], FINE = [['blend', 'edBlend', 0, 6, 0.1], ['cell', 'edCell', 0.3, 1.5, 0.05]], KEYS = [...KNOBS, ...FINE].map(k => k[0]);
-const looks = p => { const f = finishFor(p), r = (v, k) => Math.round(v / k) * k, by = (a, b, c, d) => ({ ...f, smooth: r(a * f.smooth, 0.1), edge: r(b * f.edge, 0.05), inner: r(c * f.inner, 0.1), blend: r(d * f.blend, 0.1) }); return { edCrisp: by(0.5, 0.6, 0.5, 0.5), edPrint: f, edSoft: by(2, 1.5, 1.8, 1.4), edFluid: by(4.5, 2, 3, 1.8) }; };
-const like = (a, b) => KEYS.every(k => Math.abs(a[k] - b[k]) < 1e-6), copy = v => ({ ...v, dabs: v.dabs ? v.dabs.slice() : [] });
+const KNOBS = [['smooth', 'edSmooth', 0, 8, 0.1], ['edge', 'edEdge', 0, 4, 0.05], ['inner', 'edInner', 0, 6, 0.1], ['slim', 'edSlim', 0, 14, 0.1], ['grow', 'edGrow', -0.8, 3, 0.05]], FINE = [['blend', 'edBlend', 0, 6, 0.1], ['cell', 'edCell', 0.3, 1.5, 0.05]], KEYS = [...KNOBS, ...FINE].map(k => k[0]);
+const looks = q => { const f = { slim: 0, gap: 0, ...finishTo(q.p, branch(q.ui, q.mesh)) }, r = (v, k) => Math.round(v / k) * k, by = (a, b, c, d) => ({ ...f, smooth: r(a * f.smooth, 0.1), edge: r(b * f.edge, 0.05), inner: r(c * f.inner, 0.1), blend: r(d * f.blend, 0.1) }); return { edCrisp: by(0.5, 0.6, 0.5, 0.5), edPrint: f, edSoft: by(2, 1.5, 1.8, 1.4), edFluid: by(4.5, 2, 3, 1.8) }; };
+const like = (a, b) => KEYS.every(k => Math.abs(a[k] - b[k]) < 1e-6), copy = v => ({ slim: 0, gap: 0, ...v, dabs: v.dabs ? v.dabs.slice() : [] });
 const same = (a, b) => KEYS.every(k => a[k] === b[k]) && (a.dabs?.length || 0) === (b.dabs?.length || 0) && (a.dabs || []).every((d, i) => d === (b.dabs || [])[i]);
 
 export function open() {
@@ -21,7 +21,7 @@ export function close() { const e = S.edit; clearTimeout(e?.timer); S.edit = nul
 export const changed = () => !!S.edit && !same(S.edit.v, S.edit.first);
 
 export function panel() {
-  const e = S.edit, p = run().p, L = looks(p), n = e.v.dabs.length;
+  const e = S.edit, p = run().p, L = looks(run()), n = e.v.dabs.length;
   return `<div class="head"><h1>${t('edTitle')}</h1><div class="undo"><button data-act="edundo" id="edundo" aria-label="${t('undo')}" title="${t('undo')}" ${e.past.length ? '' : 'disabled'}><svg viewBox="0 0 20 20"><path d="M7 4L3 8l4 4M3 8h8a5 5 0 010 10H8"/></svg></button><button data-act="edredo" id="edredo" aria-label="${t('redo')}" title="${t('redo')}" ${e.next.length ? '' : 'disabled'}><svg viewBox="0 0 20 20"><path d="M13 4l4 4-4 4M17 8H9a5 5 0 000 10h3"/></svg></button></div></div>
   ${seg('edtab', [['all', t('edAll')], ['brush', t('edBrush') + (n ? ' •' : '')]], e.tab)}
   ${e.tab === 'all' ? `${chips('look', Object.keys(L).map(k => [k, t(k)]), k => like(L[k], e.v))}<div class="slides">${KNOBS.map(([k, w, lo, hi, st]) => slider('knob', k, t(w), t(w + 'T'), lo, hi, st, e.v[k], 'mm')).join('')}</div>${fold('edfine', t('edMore'), `<div class="slides">${FINE.map(([k, w, lo, hi, st]) => slider('knob', k, t(w), t(w + 'T'), lo, hi, st, e.v[k], 'mm')).join('')}</div>`)}`
@@ -71,12 +71,12 @@ const mark = () => { const e = S.edit; e.past.push(e.held || copy(e.v)); e.held 
 
 export const ACTIONS = {
   edtab: k => { S.edit.tab = k; app.draw(); hold(); }, edtool: k => { S.edit.tool = k; app.draw(); }, edmirror: (k = '') => { S.edit.mirror = k; app.draw(); }, edmap: k => { S.edit.map = k; app.stage(); show(); },
-  look: k => { mark(); S.edit.v = { ...looks(run().p)[k], dabs: S.edit.v.dabs }; app.draw(); refresh(); }, edclean: () => { mark(); S.edit.v = { ...S.edit.v, dabs: [] }; app.draw(); refresh(); },
+  look: k => { mark(); S.edit.v = { ...looks(run())[k], dabs: S.edit.v.dabs }; app.draw(); refresh(); }, edclean: () => { mark(); S.edit.v = { ...S.edit.v, dabs: [] }; app.draw(); refresh(); },
   edundo: () => { const e = S.edit; if (!e.past.length) return; e.next.push(copy(e.v)); e.v = e.past.pop(); app.draw(); refresh(); }, edredo: () => { const e = S.edit; if (!e.next.length) return; e.past.push(copy(e.v)); e.v = e.next.pop(); app.draw(); refresh(); }
 };
 export function slide(x) { // a slider of this panel moves
   const e = S.edit, d = x.dataset; if (d.brush) { e[d.brush] = +x.value; $(`brush_${d.brush}_v`).textContent = d.brush === 'size' ? sized(x.value, 1, 'mm') : num(100 * x.value, 0) + '%'; app.view.tipR = e.size; return; }
-  e.held ||= copy(e.v); e.v = { ...e.v, [d.knob]: +x.value }; const o = [...KNOBS, ...FINE].find(q => q[0] === d.knob); $(`knob_${d.knob}_v`).textContent = sized(x.value, o[4], 'mm'); const L = looks(run().p); for (const b of all('[data-act^="look:"]')) b.setAttribute('aria-pressed', like(L[b.dataset.act.slice(5)], e.v)); refresh(); app.foot();
+  e.held ||= copy(e.v); e.v = { ...e.v, [d.knob]: +x.value }; const o = [...KNOBS, ...FINE].find(q => q[0] === d.knob); $(`knob_${d.knob}_v`).textContent = sized(x.value, o[4], 'mm'); const L = looks(run()); for (const b of all('[data-act^="look:"]')) b.setAttribute('aria-pressed', like(L[b.dataset.act.slice(5)], e.v)); refresh(); app.foot();
 }
 export function slid(x) { if (x.dataset.knob && S.edit?.held) { mark(); tell(); } } // released: one step to undo
 export const result = () => copy(S.edit.v);

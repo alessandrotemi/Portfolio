@@ -1,7 +1,7 @@
 // Thin wrapper around the WebAssembly FEM core (engine/fem.c).
 import { WASM_BASE64 } from './fem-wasm.js';
 
-let modulePromise = null;
+let modulePromise = null, ids = 0;
 function loadModule() {
   if (!modulePromise) {
     const bin = atob(WASM_BASE64), buf = new Uint8Array(bin.length);
@@ -25,6 +25,7 @@ export class Fem {
   }
   // active: Uint8Array of nx*ny*nz; dimensions divisible by 2^(levels-1)
   setup(nx, ny, nz, levels, active) {
+    this.id = ++ids; this.grid = [nx, ny, nz, levels, active]; this.version = this.tables = 0;
     const p = this.alloc(Uint8Array, active.length);
     this.view(Uint8Array, p, active.length).set(active);
     this.ne = this.x.setup(nx, ny, nz, levels, 0, p);
@@ -45,16 +46,17 @@ export class Fem {
   setTables(K) {
     const n = K.length / 576;
     if (n > this.ntab) { this.ptab = this.alloc(Float64Array, K.length); this.ntab = n; }
-    this.view(Float64Array, this.ptab, K.length).set(K);
+    this.K = K; this.tables++; this.view(Float64Array, this.ptab, K.length).set(K);
     this.x.set_tables(n, this.ptab);
   }
   setElements(tabA, coA, tabB, coB) {
+    this.elements = [tabA, coA, tabB, coB]; this.version++; // kept for the helper threads, see crew.js
     this.view(Int32Array, this.x.p_tabA(), this.ne).set(tabA);
     this.view(Float32Array, this.x.p_coA(), this.ne).set(coA);
     this.view(Int32Array, this.x.p_tabB(), this.ne).set(tabB);
     this.view(Float32Array, this.x.p_coB(), this.ne).set(coB);
   }
-  setFixed(mask) { this.view(Uint8Array, this.x.p_fix(), this.n).set(mask); }
+  setFixed(mask) { this.fix = mask; this.view(Uint8Array, this.x.p_fix(), this.n).set(mask); }
   assemble() { this.x.assemble(); }
   solve(pb, px, tol = 1e-5, maxit = 200) { return this.x.solve(pb, px, tol, maxit); }
   // per-element energies u'Kv with the unit element of table t

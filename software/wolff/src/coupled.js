@@ -47,13 +47,17 @@ export class Coupled extends Topology {
     fem.setElements(A, cA, B, cB); fem.assemble(); const out = { PN: 0, C: [], its: 0, f: new Float32Array(ne), fs: new Float32Array(ne), fc: new Float32Array(ne) }, d = { s: new Float32Array(ne), phi: new Float32Array(ne), r: new Float32Array(ne) }, parts = [], ws = new Float32Array(ne), wc = new Float32Array(ne), V = this.vfull;
     for (let e = 0; e < ne; e++) { const s = F.k.s[e], c = F.phi[e] - s; ws[e] = s > 0.02 ? fr[e] * s / V : 0; wc[e] = c > 1e-3 ? fr[e] * c / V : 0; }
     const own = S.cases.some(c => c.gravity) && F.phi.map((p, e) => F.k.s[e] + (p - F.k.s[e]) * F.r[e]);
-    for (const c of S.cases) { const pb = c.gravity ? this.weight(c, own) : c.pb; out.its += fem.solve(pb, c.px, tol, 120); out.C.push(fem.x.dot(pb, c.px, fem.n)); const eps = fem.strain(c.px, S.g.h); parts.push(failureSum(S, { ws, wc, rel: F.phi, tab: B, state: null, eps, es: eps, P, ref: this.ref2(), out })); if (tick) await tick(); }
+    const q0 = await S.settle(tol, 120, c => this.weight(c, own)); out.its += q0.its; out.C = q0.C;
+    for (const c of S.cases) { const eps = fem.strain(c.px, S.g.h); parts.push(failureSum(S, { ws, wc, rel: F.phi, tab: B, state: null, eps, es: eps, P, ref: this.ref2(), out })); if (tick) await tick(); }
     if (quick) return out;
     const sum = parts.reduce((a, p) => a + p.sum, 0), pn = Math.pow(sum, 1 / P), k0 = Math.pow(sum, 1 / P - 1) / P; out.PN = pn * this.ref2(); const kk = k0 * this.ref2(), grads = [];
-    for (let i = 0; i < S.cases.length; i++) {
-      const c = S.cases[i], q = parts[i]; this.pa ||= fem.vec(); this.lam[i] ||= fem.vec(); const b = fem.f64(this.pa); b.fill(0); for (let j = 0; j < 6 * ne; j++) q.sk[j] *= kk; fem.strainT(q.sk, S.g.h, this.pa);
-      out.its += fem.solve(this.pa, this.lam[i], Math.max(tol, 1e-3), 120); const a = fem.energy(this.lam[i], c.px), e0 = fem.energyTab(this.lam[i], c.px, B), e1 = fem.energyTab(this.lam[i], c.px, up), e2 = fem.energyTab(this.lam[i], c.px, dn);
-      for (let e = 0; e < ne; e++) { const p = F.phi[e], s = F.k.s[e], w = fr[e], dl = S.lev[up[e] - 1] - S.lev[dn[e] - 1]; d.s[e] += kk * w / V * (q.dws[e] - q.dwc[e]) - w * p * p * (a[e] - e0[e]); d.phi[e] += kk * (w / V * q.dwc[e] + q.drel[e]) - w * (2 * p * s * a[e] + (3 * p * p - 2 * p * s) * e0[e]); d.r[e] += kk * q.dr[e] - w * (p - s) * p * p * (e1[e] - e2[e]) / dl; }
+    out.its += await S.adjoint(this.lam, (i, p) => { const q = parts[i]; for (let j = 0; j < 6 * ne; j++) q.sk[j] *= kk; fem.strainT(q.sk, S.g.h, p); }, Math.max(tol, 1e-3), tick);
+    for (const q of parts) for (let e = 0; e < ne; e++) { const w = fr[e] / V; d.s[e] += kk * w * (q.dws[e] - q.dwc[e]); d.phi[e] += kk * (w * q.dwc[e] + q.drel[e]); d.r[e] += kk * q.dr[e]; }
+    for (let i = 0; i < S.basis.length; i++) {
+      const c = S.basis[i], a = fem.energy(this.lam[i], c.px), e0 = fem.energyTab(this.lam[i], c.px, B), e1 = fem.energyTab(this.lam[i], c.px, up), e2 = fem.energyTab(this.lam[i], c.px, dn);
+      for (let e = 0; e < ne; e++) { const p = F.phi[e], s = F.k.s[e], w = fr[e], dl = S.lev[up[e] - 1] - S.lev[dn[e] - 1]; d.s[e] -= w * p * p * (a[e] - e0[e]); d.phi[e] -= w * (2 * p * s * a[e] + (3 * p * p - 2 * p * s) * e0[e]); d.r[e] -= w * (p - s) * p * p * (e1[e] - e2[e]) / dl; }
+    }
+    for (const c of S.cases) {
       // stiffness guard: gradient of the worst-case compliance, relative to the reference design
       const u = fem.energy(c.px, c.px), u0 = fem.energyTab(c.px, c.px, B), u1 = fem.energyTab(c.px, c.px, up), u2 = fem.energyTab(c.px, c.px, dn); grads.push([u, u0, u1, u2]);
       if (tick) await tick();
@@ -76,8 +80,8 @@ export class Coupled extends Topology {
   // (the caller sets it from checks on the real geometry).
   async lighten({ beta = 8, sf, move = 0.05, grow = 1.12, fixed = 0, tol = 5e-4, P = 10, level = 1, slack = 2, tick }) {
     const { S, fr } = this, ne = S.ne, F = this.fields(beta), R = await this.strength(F, { tol, P, tick }), dm = { s: new Float32Array(ne), phi: new Float32Array(ne), r: new Float32Array(ne) }, m = this.massOf(F, dm), sup = this.o.props > 0 ? this.o.props * this.props(F.phi, dm.phi, this.o.props) : 0, mt = m + sup;
-    // measured index: like the final check, the 0.2 % most loaded volume is left out
-    const v = []; let tot = 0; for (let e = 0; e < ne; e++) { const w = fr[e] * F.phi[e]; if (S.hot[e] || w < 0.05) continue; tot += w; v.push([Math.max(R.fs[e], R.fc[e]), w]); } v.sort((a, b) => b[0] - a[0]); let s = 0, i = 0; while (i < v.length - 1 && s < 0.002 * tot) s += v[i++][1]; const top = v.length ? v[i][0] : 1;
+    // measured index: read like the final check, see Study.spare
+    const v = []; let tot = 0; for (let e = 0; e < ne; e++) { const w = fr[e] * F.phi[e]; if (S.hot[e] || w < 0.05) continue; tot += w; v.push([Math.max(R.fs[e], R.fc[e]), w]); } v.sort((a, b) => b[0] - a[0]); const most = S.spare(tot); let s = 0, i = 0; while (i < v.length - 1 && s < most) s += v[i++][1]; const top = v.length ? v[i][0] : 1;
     const c = top / R.PN, sc = this.cc = this.cc ? 0.6 * this.cc + 0.4 * c : c, lim = 1 / (sf * level), a1 = fixed ? 0 : sc * R.PN / lim, b1 = R.J / (fixed ? 1 : slack), q = 8, G = Math.pow(a1 ** q + b1 ** q, 1 / q), gs = G - 1; this.refv = Math.max(1e-6, R.PN);
     // strongest and stiffest layout for a given mass; the mass target follows the measured strength
     const A = this.back(F, dm, beta), ka = Math.pow(a1 / G, q - 1) * sc / lim, kb = Math.pow(b1 / G, q - 1) / (fixed ? 1 : slack), mix = f => { const o = new Float32Array(ne); for (let e = 0; e < ne; e++) o[e] = ka * R.d[f][e] + kb * R.dc[f][e]; return o; }, D = this.back(F, { s: mix('s'), phi: mix('phi'), r: mix('r') }, beta), join = a => { const o = new Float32Array(3 * ne); o.set(a[0]); o.set(a[1], ne); o.set(a[2], 2 * ne); return o; }, X = new Float32Array(3 * ne); X.set(this.x); X.set(this.t, ne); X.set(this.r, 2 * ne);

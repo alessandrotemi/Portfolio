@@ -1,6 +1,6 @@
 # Wolff
 
-The lightest shape that holds. Load a part, tap where it is held and where it is loaded, and Wolff carves the shape, grades the walls and the infill, and writes the print file. It runs entirely in the browser: the part never leaves your computer.
+The lightest shape that holds. Load a part, tap where it is held and where it is loaded, say how sturdy it should be, and Wolff carves the shape, grades the walls and the infill, and writes the print file. It runs entirely in the browser: the part never leaves your computer.
 
 *Ottimizzazione topologica e infill dosato sui carichi, nel browser. Interfaccia in inglese e in italiano.*
 
@@ -8,10 +8,10 @@ The name comes from Julius Wolff, who described in 1892 how bone grows where it 
 
 ## What it does
 
-1. **Shape.** Topology optimisation of the whole part, inside the original or in the space around it. Body, wall thickness and infill density are optimised together, because a branch full of light infill is not worth the same as a solid one. The supports the shape would need count as weight too, so there are as few as pay off. You can also rule them out, or ignore them.
-2. **Surface.** The result is rounded to what the nozzle can follow: no teeth, no slivers, fillets where branches meet, original faces in place. A workshop refines it further: sliders for the whole part, a brush that smooths, adds or removes in single spots, undo, and maps of thickness and overhangs. Slender branches never wear through, whatever the settings. The edited part is graded and checked again.
+1. **Shape.** Topology optimisation of the whole part, inside the original or in the space around it. Body, wall thickness and infill density are optimised together, because a branch full of light infill is not worth the same as a solid one. The supports the shape would need count as weight too, so there are as few as pay off. You can also rule them out, or ignore them. Carving stops where the part would become too weak or too thin to print well, see *How sturdy* below.
+2. **Surface.** The result is rounded to what the nozzle can follow: no teeth, no slivers, fillets where branches meet, narrow slits closed, original faces in place. A workshop refines it further: sliders for the whole part, the thinnest branch included, a brush that smooths, adds or removes in single spots, undo, and maps of thickness and overhangs. Slender branches never wear through, whatever the settings. The edited part is graded and checked again.
 3. **Infill.** Density and wall thickness are graded voxel by voxel with exact gradients, for every load at once.
-4. **Check.** The finished body is simulated again on a finer grid, and weak spots get material exactly there. Buckling, fatigue and loads that lean from the drawn direction are measured too.
+4. **Check.** The finished body is simulated again on a finer grid, and weak spots get material exactly there. Buckling, fatigue and loads that lean from the drawn direction are measured too. A part that cannot hold the load even when printed solid is refused at once, with what would help.
 5. **Keep and compare.** Every finished version is saved by itself and can be renamed, reopened, refined and exported later. Put any of them next to each other, also from different parts: a table with the best value of each line, the parts turning together, or two in the same place with a curtain between them.
 6. **Files.** A `.wolff` project to reopen or send, G-code with supports, 3MF with density zones, STL and 3MF of the new shape, DXF and JSON curves for Rhino and Grasshopper, solid lattices for powder and resin, VTI fields for ParaView, and a report.
 
@@ -28,21 +28,40 @@ Fourteen ready-made parts have their sizes on sliders, with holds and loads alre
 | Closed-cell Voronoi | yes | no |
 | BCC, octet, Kelvin struts | no | yes |
 
+## How sturdy
+
+| | Holds | Load may lean by | Thinnest branch, on a 100 × 100 mm part |
+|---|---|---|---|
+| Light | 2 times the load | 8° | 4.5 mm |
+| **Sturdy** (default) | 3 times | 15° | 7 mm |
+| Extra sturdy | 4 times | 15° | 10 mm |
+
+A shape carved for one exact direction is surprisingly weak in all others: with version 2.1 a load leaning by 20 degrees took the safety factor of the bracket from 2 to 0.85, and that of the connecting rod to 0.26. Now the leaning load is part of the optimisation itself. Every number can be changed one by one in the advanced settings.
+
 ## Results on the built-in examples
 
-PLA with the values of Bambu Lab's data sheet, gyroid, safety factor 3, "Balanced" precision, as few supports as possible. The standard print is the lighter of two: same part with more uniform infill, or with more walls, until it is as strong.
+PLA with the values of Bambu Lab's data sheet, gyroid, "Sturdy" (3 times the load, also when it leans), "Balanced" precision, as few supports as possible. The standard print is the lighter of two: same part with more uniform infill, or with more walls, until it is as strong.
 
-| Part | Solid | Standard print | Your shape, graded infill | New shape, graded infill | Supports | Saved against standard |
-|---|---|---|---|---|---|---|
-| Wall bracket, 1500 N | 209.7 g | 73.0 g | 47.0 g | **44.1 g** | 0 g | 40 % |
-| Lever, 180 N | 68.4 g | 35.0 g | 22.1 g | **20.2 g** | 0.2 g | 42 % |
-| Hook, 300 N | 77.2 g | 43.3 g | 27.0 g | **19.7 g** | 0 g | 55 % |
-| Foot, 6000 N in compression | 121.2 g | 59.8 g | **52.6 g** | shape kept | 0 g | 12 % |
-| Pipe support, 900 N and 350 N | 148.8 g | 35.8 g | 36.1 g | **26.4 g** | 0.6 g | 26 % |
-| Branch joint, 4 × 500 N | 389.0 g | 84.1 g | 74.4 g | **51.4 g** | 13.7 g | 39 % |
-| Corner joint, two situations | 258.1 g | 51.8 g | 52.2 g | **33.1 g** | 12.2 g | 36 % |
+| Part | Solid | Standard print | Your shape, graded infill | New shape, graded infill | Supports | Safety factor, load leaning 20° | Saved against standard |
+|---|---|---|---|---|---|---|---|
+| Wall bracket, 1500 N | 209.7 g | 91.7 g | 65.8 g | **60.1 g** | 0 g | 2.7 | 34 % |
+| Shelf support, 1000 N | 298.0 g | 87.4 g | 87.7 g | **61.4 g** | 0.3 g | 2.7 | 30 % |
+| Lever, 150 N | 68.4 g | 35.1 g | 28.3 g | **25.8 g** | 0 g | 2.9 | 26 % |
+| Bell crank, 250 N and 330 N | 112.6 g | 51.1 g | 40.7 g | **31.8 g** | 0 g | 2.7 | 38 % |
+| Connecting rod, 450 N and 300 N | 117.6 g | 52.2 g | 44.9 g | **42.5 g** | 0 g | 2.5 | 19 % |
+| Hook, 150 N | 77.2 g | 31.6 g | 29.5 g | **18.6 g** | 0 g | 2.6 | 41 % |
+| Handle, 400 N | 75.9 g | 30.4 g | 30.5 g | **23.7 g** | 0 g | 3.1 | 22 % |
+| Pipe support, 900 N and 350 N | 148.8 g | 50.7 g | 51.0 g | **40.1 g** | 0.6 g | 2.6 | 21 % |
+| Drone arm, 48 N and 32 N | 103.3 g | 39.2 g | 39.1 g | **26.9 g** | 0 g | 3.1 | 31 % |
+| Beam, 80 N | 59.5 g | 27.6 g | 22.7 g | **21.8 g** | 0.2 g | 3.0 | 21 % |
+| Foot, 6000 N in compression | 121.2 g | 83.7 g | **74.9 g** | shape kept | 0 g | 2.5 | 11 % |
+| Branch joint, 4 × 500 N | 389.0 g | 105.3 g | 105.5 g | **73.0 g** | 4.2 g | 2.7 | 31 % |
+| Space-frame node, 5 × 280 N | 471.9 g | 277.3 g | 143.6 g | **103.0 g** | 15.0 g | 2.7 | 63 % |
+| Corner joint, two situations | 258.1 g | 74.6 g | 75.1 g | **48.9 g** | 10.7 g | 3.0 | 34 % |
 
-Version 2.1.2, with the faces and loads the page itself proposes; 2 to 4 minutes each on two cloud cores. The bracket ran in Chrome, the others in Node. Rounding differs a little from one browser to the next, and the search can then settle on a slightly different shape: the bracket came out between 41.8 and 44.1 g over seven runs with almost the same faces and load. For the foot, a plain column in compression, carving brings nothing, so Wolff keeps the original shape and grades its infill. All weights are calculated, not weighed. Version 1.0 used stronger PLA values, so its table cannot be compared with this one.
+Version 2.2.0, with the faces and loads the page itself proposes, run in Node: 3 to 6 minutes each for most parts, with two of them side by side on two cloud cores. Rounding differs a little from one browser to the next, and the search can then settle on a slightly different shape and weight. For the foot, a plain column in compression, carving brings nothing, so Wolff keeps the original shape and grades its infill. All weights are calculated, not weighed. The two columns in the middle come from the quick comparison on the coarser grid and err on the light side: chosen as a version of its own (*As it is*) and checked on the finer grid, the bracket in its original shape weighs 73.3 g. The real saving is therefore a little larger than the last column says.
+
+Parts are heavier than in the table of version 2.1.2, on purpose: that one designed for the exact direction of the load alone, with branches down to 4 mm. Its bracket weighed 44 g instead of 60 g, but lost about a third of its safety factor as soon as the load leaned by 10 degrees.
 
 ## Run it
 
@@ -57,7 +76,7 @@ Saved versions live in the browser's own storage (IndexedDB). They hold the desi
 Tests need Node 20 or later:
 
 ```sh
-node test/run.js        # physics, gradients, geometry and files, about 10 minutes
+node test/run.js        # physics, gradients, geometry and files, about 15 minutes
 node test/resolved.mjs  # the calculation against the real lattice geometry, needs 2 GB of memory
 ```
 
@@ -75,8 +94,6 @@ To change the solver, edit `engine/fem.c` or `engine/geo.c` and run `sh engine/b
 | Mass of the toolpath against the calculated mass | within 5 % |
 
 These compare calculations with calculations. **No printed part has been tested yet.** Results from physical tests are the most useful contribution you can make.
-
-A shape carved for one load is weaker against others. On the examples a load leaning by 10 degrees takes a safety factor of 3 down to about 2, on the space-frame node to 1.5. The app measures this for every result and can design for leaning loads.
 
 See [docs/method.md](docs/method.md) for the method, its assumptions and its limits.
 
@@ -102,12 +119,13 @@ The G-code has been checked by parsing it, not on a machine. Look at it in your 
 | `src/models.js` | Ready-made parts with sizes on sliders |
 | `src/materials.js`, `src/printers.js` | 21 materials with their sources, 24 machines |
 | `src/pipeline.js`, `src/runs.js` | The whole job, in a worker or in Node, and several of them at once |
+| `src/crew.js`, `src/solve-worker.js` | Helper threads: load cases solved side by side |
 | `src/patterns/`, `src/laws.js` | Pattern generators and their mechanical laws |
 | `src/toolpath.js`, `src/gcode.js`, `src/threemf.js`, `src/curves.js`, `src/solidify.js` | Print files |
 | `src/library.js`, `src/box.js` | Saved versions and project files |
 | `src/versions.js`, `src/editor.js` | Reopening and comparing versions; the surface workshop |
 | `src/app.js`, `src/core.js`, `src/select.js`, `src/i18n.js` | The rest of the interface |
-| `src/viewer.js`, `src/flow.js` | 3D stage; the shape that changes without jumping while it is optimised |
+| `src/viewer.js`, `src/flow.js`, `src/flow-worker.js` | 3D stage; the shape that changes without jumping while it is optimised, drawn in its own thread |
 | `tools/` | Homogenisation of the unit cells, recording of the opening scene |
 
 ## Work it builds on

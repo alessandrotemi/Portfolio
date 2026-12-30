@@ -6,9 +6,12 @@ import { makeGrid, fillFraction, skinDistance } from './voxel.js';
 import { triNormals, volume, bounds } from './geometry.js';
 import { Law, PATTERNS, solidC, layered, scaleC } from './laws.js';
 import { fatigueFactor } from './materials.js';
+import { Round } from './crew.js';
 
 const G0 = 9.80665, clamp = (v, a, b) => v < a ? a : v > b ? b : v, KNOCK = 0.6, HOT = 0.002;
 export class Stop extends Error {}
+// two directions across d, and across each other
+export function sideways(dir) { const l = Math.hypot(...dir) || 1, d = dir.map(v => v / l), u = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], x = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]], m = Math.hypot(...x), a = x.map(v => v / m); return [a, [d[1] * a[2] - d[2] * a[1], d[2] * a[0] - d[0] * a[2], d[0] * a[1] - d[1] * a[0]]]; }
 
 export class Study {
   // o: { mesh, fixed:[{tris, kind}], open:[tris], cases:[{name, loads:[...]}], mat, pattern, target, limits, sf, cycles, useBuckling }
@@ -56,7 +59,7 @@ export class Study {
   }
 
   // Finished studies keep what exports and edits read, and let go of the solver, which is by far the largest part
-  slim() { const f = this.fem; if (f.asleep) return this; this.fem = { asleep: true, ne: f.ne, nn: f.nn, eg: f.eg, emap: f.emap, ng: f.ng }; for (const k of ['K0', 'K1', 'loc', 'N']) delete this[k]; if (this.cases) this.cases = this.cases.map(c => ({ name: c.name, total: c.total })); return this; }
+  slim() { const f = this.fem; if (f.asleep) return this; this.fem = { asleep: true, ne: f.ne, nn: f.nn, eg: f.eg, emap: f.emap, ng: f.ng }; for (const k of ['K0', 'K1', 'loc', 'N']) delete this[k]; if (this.cases) { this.drawn = this.drawn.map(c => ({ name: c.name, total: c.total })); this.cases = this.basis = this.drawn; } return this; }
   async wake() { if (!this.fem.asleep) return; const { nx, ny, nz, levels } = this.g, f = await Fem.create(); f.setup(nx, ny, nz, levels, Uint8Array.from(this.fem.emap, v => v >= 0 ? 1 : 0)); this.fem = f; }
 
   keepLargest(a, nx, ny, nz) { // drop voxel crumbs that are not attached to the part
@@ -95,9 +98,9 @@ export class Study {
     const { fem, g, ne } = this, { nx, ny, h, org } = g, fix = new Uint8Array(fem.n), hot = new Uint8Array(ne), o = this.o;
     this.pad = new Uint8Array(ne); this.held = new Uint8Array(ne); let fixed = 0; // held: surfaces to keep that carry nothing
     for (const k of o.keep || []) this.samples(k, (x, y, z, A, t) => { const e = this.voxelAt(x, y, z, t); if (e >= 0) this.held[e] = 1; });
-    const mark = e => { hot[e] = 1; this.pad[e] = 1; };
-    for (const f of o.fixed) this.samples(f.tris, (x, y, z, A, t) => {
-      const e = this.voxelAt(x, y, z, t); if (e < 0) return; mark(e);
+    const mark = e => { hot[e] = 1; this.pad[e] = 1; }, edge = new Uint8Array(ne);
+    for (const f of o.fixed) { const flat = f.kind !== 'slide' && this.flat(f.tris); this.samples(f.tris, (x, y, z, A, t) => {
+      const e = this.voxelAt(x, y, z, t); if (e < 0) return; mark(e); if (flat) edge[e] = 1;
       const n = [0, 1, 2].map(a => this.N.normal[3 * t + a]), ax = Math.abs(n[0]) > Math.abs(n[1]) ? (Math.abs(n[0]) > Math.abs(n[2]) ? 0 : 2) : (Math.abs(n[1]) > Math.abs(n[2]) ? 1 : 2);
       let near = -1, nd = 1e9;
       for (let c = 0; c < 8; c++) {
@@ -106,19 +109,36 @@ export class Study {
         if (d < 0.55 * h && r < 1.3 * h) near = near === -2 ? -2 : (this.fixNode(fix, v, f.kind, ax), near);
       }
       if (near >= 0) this.fixNode(fix, near, f.kind, ax);
-    });
+    }); }
     for (let i = 0; i < fix.length; i++) fixed += fix[i];
     this.nfixed = fixed; fem.setFixed(fix); this.fix = fix;
-    // one force vector per load case
-    this.cases = o.cases.map(c => ({ name: c.name, pb: fem.vec(), px: fem.vec(), loads: c.loads }));
-    this.pgeo = 0;
-    for (const c of this.cases) this.loadCase(c, mark);
+    // one force vector per situation. Where the load may lean (o.lean: sideways force as a share of the load), the two sideways
+    // directions are solved as well, and the design has to hold in four combinations of the three: drawn load plus or minus
+    // each sideways one. Solutions add up, so four readings cost three solutions
+    const slot = (c, loads) => ({ name: c.name, pb: fem.vec(), px: fem.vec(), loads }), basis = this.basis = [], cases = []; this.drawn = [];
+    for (const c of o.cases) { const m = basis.length, F = o.lean ? c.loads.filter(l => l.kind === 'force') : []; basis.push(slot(c, c.loads)); this.drawn.push(basis[m]); this.loadCase(basis[m], mark); if (!F.length) { cases.push({ parts: [[m, 1]] }); continue; }
+      for (const k of [0, 1]) { const q = slot(c, F.map(l => ({ ...l, dir: sideways(l.dir)[k] }))); basis.push(q); this.loadCase(q); for (const g of [1, -1]) cases.push({ parts: [[m, 1], [m + 1 + k, g * o.lean]] }); } }
+    this.cases = cases.length === basis.length && cases.every(c => c.parts.length === 1) ? basis : cases.map(c => c.parts.length === 1 ? basis[c.parts[0][0]] : { ...slot(basis[c.parts[0][0]]), parts: c.parts });
     // stresses next to supports and loads are not meaningful: leave them out of the safety factor
-    const st = [1, nx, nx * ny], N = hot.slice();
-    const rings = Math.max(1, o.clear ? Math.round(o.clear / h) - 1 : Math.round(2.5 / h)); // a fixed distance, so that the result does not depend on the grid
-    for (let r = 0; r < rings; r++) { const p = N.slice(); for (let e = 0; e < ne; e++) if (p[e]) { const q = fem.eg[e]; for (const s of st) for (const d of [-s, s]) { const k = fem.emap[q + d]; if (k >= 0) N[k] = 1; } } }
+    // A flat face held perfectly still has an infinite stress along its rim, which no real wall or screw gives: there the distance
+    // grows with the thickness of the branches. Around holes the short one stays, or a lug that tears out would go unnoticed
+    const st = [1, nx, nx * ny], N = hot.slice(), more = (A, n) => { for (let r = 0; r < n; r++) { const p = A.slice(); for (let e = 0; e < ne; e++) if (p[e]) { const q = fem.eg[e]; for (const s of st) for (const d of [-s, s]) { const k = fem.emap[q + d]; if (k >= 0) A[k] = 1; } } } return A; };
+    const rings = Math.max(1, o.clear ? Math.round(o.clear / h) - 1 : Math.round(2.5 / h)), wide = Math.max(rings, Math.round(0.75 * (o.member || 0) / h)); more(N, rings); if (wide > rings && edge.includes(1)) { more(edge, wide); for (let e = 0; e < ne; e++) if (edge[e]) N[e] = 1; } // fixed distances, so that the result does not depend on the grid
     this.hot = N; this.clear = (rings + 1) * h;
     this.noskin = new Uint8Array(ne); const open = new Set((o.open || []).flat()); for (let e = 0; e < ne; e++) if (open.has(this.nt[e])) this.noskin[e] = 1;
+  }
+  // Solves every situation. own(c): right side of a case with its own weight. Returns the work done by the loads
+  async settle(tol, maxit, own) {
+    const { fem, basis, cases } = this, round = new Round(fem, basis.length), rhs = c => c.gravity ? own(c) : c.pb; for (const c of basis) round.add(rhs(c), c.px, tol, maxit); const its = await round.done();
+    const C = cases.map(c => { if (!c.parts) return fem.x.dot(rhs(c), c.px, fem.n); this.mix(c.pb, c.parts.map(([i, w]) => [rhs(basis[i]), w])); this.mix(c.px, c.parts.map(([i, w]) => [basis[i].px, w])); return fem.x.dot(c.pb, c.px, fem.n); }); return { its, C };
+  }
+  mix(to, list) { const { fem } = this, o = fem.f64(to); o.fill(0); for (const [p, w] of list) { const a = fem.f64(p); for (let i = 0; i < o.length; i++) o[i] += w * a[i]; } }
+  // The adjoint systems. put(k, p): writes the right side of case k into the empty vector p; lam: one start and result for each
+  // solved direction. Also here three solutions do for four combinations
+  async adjoint(lam, put, tol, tick) {
+    const { fem, basis, cases } = this, n = basis.length, round = new Round(fem, n), p = this.pa ||= fem.vec(), same = cases === basis, sum = same ? null : this.sum ||= basis.map(() => fem.vec()); for (let i = 0; i < n; i++) lam[i] ||= fem.vec(); if (sum) for (const q of sum) fem.f64(q).fill(0);
+    for (let k = 0; k < cases.length; k++) { fem.f64(p).fill(0); put(k, p); if (same) round.add(p, lam[k], tol, 120); else { const a = fem.f64(p); for (const [i, w] of cases[k].parts || [[basis.indexOf(cases[k]), 1]]) { const o = fem.f64(sum[i]); for (let j = 0; j < o.length; j++) o[j] += w * a[j]; } } if (tick) await tick(); }
+    if (sum) for (let i = 0; i < n; i++) round.add(sum[i], lam[i], tol, 120); return round.done();
   }
   // nodal forces of one load case
   loadCase(c, mark = () => {}) {
@@ -140,6 +160,7 @@ export class Study {
         }
       }
   }
+  flat(tris) { const n = this.N.normal, a = tris[0]; return a !== undefined && tris.every(t => n[3 * t] * n[3 * a] + n[3 * t + 1] * n[3 * a + 1] + n[3 * t + 2] * n[3 * a + 2] > 0.98); }
   fixNode(fix, v, kind, ax) { if (kind === 'slide') fix[3 * v + ax] = 1; else fix[3 * v] = fix[3 * v + 1] = fix[3 * v + 2] = 1; }
   spread(b, e, x, y, z, F) {
     const { nx, ny, h, org } = this.g, q = this.fem.eg[e], i = [q % nx, Math.floor(q / nx) % ny, Math.floor(q / nx / ny)], r = [x, y, z].map((v, a) => clamp((v - org[a]) / h - i[a], 0, 1));
@@ -178,17 +199,12 @@ export class Study {
     for (let e = 0; e < ne; e++) { cA[e] = P[e]; tB[e] = this.tableOf(s, e); cB[e] = Math.max(0, fr[e] - P[e]); if (cA[e] < 1e-3) cA[e] = 0; if (cB[e] < 1e-3) cB[e] = 0; }
     fem.setElements(tA, cA, tB, cB); fem.assemble();
     const R = { fi: new Float32Array(ne), fc: new Float32Array(ne), fs: new Float32Array(ne), C: [], its: 0, u: [], eps: [], dmax: [], tab: tB, ps: P.slice() };
-    for (const c of this.cases) {
-      let pb = c.pb;
-      if (c.gravity) pb = this.withGravity(c, s, P);
-      const it = fem.solve(pb, c.px, opt.tol || 2e-4, opt.maxit || 160); R.its += it; R.res = Math.max(R.res || 0, fem.x.last_residual());
-      R.C.push(fem.x.dot(pb, c.px, fem.n)); if (opt.full) R.u.push(Float32Array.from(fem.f64(c.px)));
-      const u = fem.f64(c.px); let d = 0; for (let i = 0; i < fem.n; i += 3) d = Math.max(d, u[i] ** 2 + u[i + 1] ** 2 + u[i + 2] ** 2); R.dmax.push(Math.sqrt(d));
-      const ec = fem.strain(c.px, this.g.h), es = fem.strain(c.px, this.g.h, this.loc); R.eps.push(ec); this.stresses(s, P, ec, es, tB, R, opt);
-      await this.tick();
-    }
+    const q = await this.settle(opt.tol || 2e-4, opt.maxit || 160, c => this.withGravity(c, s, P)); R.its = q.its; R.C = q.C; R.res = fem.res;
+    for (const c of this.cases) { const ec = fem.strain(c.px, this.g.h), es = fem.strain(c.px, this.g.h, this.loc); R.eps.push(ec); this.stresses(s, P, ec, es, tB, R); await this.tick(); }
+    // what is shown afterwards is always the load as it was drawn
+    for (const c of this.drawn) { const u = fem.f64(c.px); let d = 0; for (let i = 0; i < fem.n; i += 3) d = Math.max(d, u[i] ** 2 + u[i + 1] ** 2 + u[i + 2] ** 2); R.dmax.push(Math.sqrt(d)); if (!opt.full) continue; R.u.push(Float32Array.from(u)); const V = { fs: new Float32Array(ne), fc: new Float32Array(ne) }; this.stresses(s, P, fem.strain(c.px, this.g.h), fem.strain(c.px, this.g.h, this.loc), tB, V, true); (R.sig ||= []).push(V.sig); }
     // average between neighbouring voxels: removes the ripple that a voxel grid leaves on slanted walls
-    const K = this.K0 || (this.K0 = this.kernel(1.9 * this.g.h)), sk = new Uint8Array(ne), co = new Uint8Array(ne); for (let e = 0; e < ne; e++) { sk[e] = P[e] > 0.02 && this.dep[e] < 0.75 * this.g.h ? 1 : 0; co[e] = fr[e] - P[e] > 0.02 ? 1 : 0; }
+    const K = this.near(), sk = new Uint8Array(ne), co = new Uint8Array(ne); for (let e = 0; e < ne; e++) { sk[e] = P[e] > 0.02 && this.dep[e] < 0.75 * this.g.h ? 1 : 0; co[e] = fr[e] - P[e] > 0.02 ? 1 : 0; }
     R.fs = this.smooth(R.fs, P, K, sk); R.fc = this.smooth(R.fc, null, K, co);
     this.safety(R, P); return R;
   }
@@ -199,9 +215,9 @@ export class Study {
   }
 
   // Utilisation (1 = at the limit with safety factor 1) for skin and core, envelope over the load cases
-  stresses(s, P, ec, es, tab, R, opt) {
+  stresses(s, P, ec, es, tab, R, full) {
     const { ne, Cs, CT, nrm } = this, A = new Float64Array(6), bk = this.o.useBuckling, sz = this.sz, sx = this.sxy, NL = this.NL;
-    const sig = opt.full ? new Float32Array(6 * ne) : null; if (sig) (R.sig || (R.sig = [])).push(sig);
+    const sig = full ? R.sig = new Float32Array(6 * ne) : null;
     const S2 = R.S2 || (R.S2 = new Float32Array(3 * ne));
     for (let e = 0; e < ne; e++) {
       let f = 0; const o = 6 * e;
@@ -230,14 +246,20 @@ export class Study {
       }
     }
   }
-  // Safety factor: the 0.2 % most stressed volume is discarded (voxel corners), as are voxels touching supports and loads
+  // How much of the most stressed volume a reading may leave out: voxel corners always read too high. At most 0.2 %, and never
+  // enough to overlook the section of a slender branch, however large the part is
+  spare(tot) { const m = this.o.member; return Math.min(HOT * tot, m ? Math.max(3, 0.2 * m ** 3 / this.V) : Infinity); }
+  // Safety factor, without that volume and without the voxels touching supports and loads
   safety(R, P) {
     const v = [], w = []; let tot = 0;
     for (let e = 0; e < this.ne; e++) { R.fi[e] = Math.max(R.fs[e], R.fc[e]); if (this.hot[e]) continue; v.push(e); tot += this.fr[e]; }
-    v.sort((a, b) => R.fi[b] - R.fi[a]); let s = 0, i = 0; while (i < v.length - 1 && s < HOT * tot) s += this.fr[v[i++]];
+    v.sort((a, b) => R.fi[b] - R.fi[a]); const most = this.spare(tot); let s = 0, i = 0; while (i < v.length - 1 && s < most) s += this.fr[v[i++]];
     R.fmax = v.length ? R.fi[v[Math.max(0, i - 1)]] : 0; R.sf = R.fmax > 0 ? 1 / R.fmax : 99; R.worst = v[Math.max(0, i - 1)];
   }
 
+  // Stresses are averaged over a fixed distance before they are read. That removes the ripple of the voxels, and printed plastic
+  // does not feel a peak much narrower than this either (Ahmed, Susmel 2018 measured a critical distance of 4.6 mm for PLA; less is safer)
+  near() { return this.K0 ||= this.kernel(Math.max(2.4, 1.9 * this.g.h)); }
   kernel(rad) { const h = this.g.h, r = Math.max(1, Math.floor(rad / h)), K = []; for (let c = -r; c <= r; c++) for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { const w = rad - Math.hypot(a, b, c) * h; if (w > 0) K.push([a, b, c, w]); } return K; }
   // weighted average over the neighbours in K; with `only`, among the marked voxels alone
   smooth(v, wt, K, only) {

@@ -2,15 +2,16 @@
 import { MODELS, defaults } from './models.js';
 import { MATERIALS } from './materials.js';
 import { MACHINES } from './printers.js';
-import { limitsFor } from './pipeline.js';
+import { limitsFor, memberFor, BUILD } from './pipeline.js';
+import { bounds } from './geometry.js';
 import { num } from './chart.js';
 import { t, getLang } from './i18n.js';
 
 export const $ = i => document.getElementById(i), all = (q, r = document) => [...r.querySelectorAll(q)];
-export const DEFAULTS = { tech: 'fdm', machine: 'a1', nozzle: 0.4, grain: 1, pace: 1, material: 'pla', pattern: 'gyroid', goal: 'weight', sf: 2, uniform: 25, cycles: 0, buckling: true, lean: false, shape: 'organic', supports: 'few', keepDepth: 2.5, member: 0, room: 15, precision: 'balanced', w: 0.45, lh: 0.2, walls: 2, wallsMax: 8, skins: 4, rmin: 10, rmax: 50, skin: 1.2, skinMax: 4, wall: 0.8, angle: 24, custom: {} };
+export const DEFAULTS = { tech: 'fdm', machine: 'a1', nozzle: 0.4, grain: 1, pace: 1, material: 'pla', pattern: 'gyroid', goal: 'weight', build: 'normal', sf: 3, uniform: 25, cycles: 0, buckling: true, lean: true, shape: 'organic', supports: 'few', keepDepth: 2.5, member: 0, room: 15, precision: 'balanced', w: 0.45, lh: 0.2, walls: 3, wallsMax: 12, skins: 4, rmin: 15, rmax: 50, skin: 1.2, skinMax: 4, wall: 0.8, angle: 24, custom: {} };
 export const FRESH = { fixed: [], open: [], cur: 0, tool: null, rank: null, error: '', said: {}, edit: null, model: null };
 export const LIBRARY = 5; // the step that shows what was saved
-export const S = { ...FRESH, step: 0, mesh: null, name: '', face: null, cases: [], p: { ...DEFAULTS }, run: 0, project: '', compare: false, among: null, duel: null, by: 'total', rev: 0, view: 'shape', tab: 'sum', cut: {}, axis: 1, layer: 1, template: null, details: {}, vary: '', marked: new Set(), picks: { shape: ['organic', 'grow', 'keep'], supports: ['none', 'few', 'free'], pattern: ['gyroid', 'diamond', 'fischer'], material: [] } };
+export const S = { ...FRESH, step: 0, mesh: null, name: '', face: null, cases: [], p: { ...DEFAULTS }, run: 0, project: '', compare: false, among: null, duel: null, by: 'total', rev: 0, view: 'shape', tab: 'sum', cut: {}, axis: 1, layer: 1, template: null, details: {}, vary: '', marked: new Set(), picks: { shape: ['organic', 'grow', 'keep'], build: ['light', 'normal', 'sturdy'], supports: ['none', 'few', 'free'], pattern: ['gyroid', 'diamond', 'fischer'], material: [] } };
 // filled in by app.js: { view, runs, library, geo, draw, stage, ... }
 export const app = {};
 export const run = () => app.runs.get(S.run);
@@ -18,6 +19,9 @@ export const run = () => app.runs.get(S.run);
 export const mat = (p = S.p) => ({ ...MATERIALS[p.material], ...p.custom });
 // settings as the page shows them -> as the pipeline takes them
 export const toJob = p => ({ ...p, supports: p.tech === 'sls' ? 'none' : p.supports, rmin: p.rmin / 100, rmax: p.rmax / 100, uniform: p.uniform / 100, custom: { ...p.custom } });
+// how sturdy: safety factor, leaning loads and the thickness of the branches in one choice
+export const built = (p, v) => ({ ...p, build: v, sf: BUILD[v].sf, lean: BUILD[v].lean, member: 0 }), isBuilt = p => p.build && BUILD[p.build].sf === p.sf && BUILD[p.build].lean === p.lean && !p.member ? p.build : '';
+export const branch = (p, mesh, free) => memberFor({ ...toJob(p), ...(free ? { member: 0 } : {}) }, mesh && bounds(mesh).size);
 export const rangeOf = p => ({ rmin: p.rmin, rmax: limitsFor(p).rmax });
 
 /* ---------- the panel ---------- */
@@ -34,10 +38,10 @@ export const day = ms => { const d = new Date(ms), n = new Date(), l = getLang()
 
 /* ---------- versions and their names ---------- */
 export const partName = (q = S) => q.model ? t(q.model.key) : q.name || t('partTitle');
-export const optionName = (k, v) => k === 'shape' ? t('shape_' + v) : k === 'supports' ? t('sup_' + v) : k === 'pattern' ? t(v) : MATERIALS[v].name;
+export const optionName = (k, v) => k === 'shape' ? t('shape_' + v) : k === 'supports' ? t('sup_' + v) : k === 'build' ? t('build_' + v) : k === 'pattern' ? t(v) : MATERIALS[v].name;
 export const runName = r => r.title ? r.title : r.option ? (r.option[0] === 'supports' ? t('run_' + r.option[1]) : optionName(...r.option)) + (r.touchUp ? ', ' + t('touched') : '') : t(r.touchUp ? 'versionE' : 'version', { n: r.no });
-export const NAMES = { shape: v => t('shape_' + v), supports: v => t('sup_' + v), pattern: v => t(v), material: v => MATERIALS[v].name, sf: v => num(v), precision: v => t(v), machine: v => MACHINES[v].name, nozzle: v => num(v, 1) + ' mm', lh: v => num(v, 2) + ' mm', goal: v => t(v === 'weight' ? 'goalWeight' : 'goalStiff'), cycles: v => t({ 0: 'c0', 1000: 'c1e3', 10000: 'c1e4', 100000: 'c1e5', 1000000: 'c1e6' }[v]), lean: v => t(v ? 'yes' : 'no') };
-export const LABEL = { shape: 'l_shape', supports: 'supQ', pattern: 'patQ', material: 'matQ', sf: 'l_sf', precision: 'timeQ', machine: 'printerQ', nozzle: 'nozzle', lh: 'lh', goal: 'goal', cycles: 'cycles', lean: 'l_lean' };
+export const NAMES = { shape: v => t('shape_' + v), build: v => v ? t('build_' + v) : '–', supports: v => t('sup_' + v), pattern: v => t(v), material: v => MATERIALS[v].name, sf: v => num(v), precision: v => t(v), machine: v => MACHINES[v].name, nozzle: v => num(v, 1) + ' mm', lh: v => num(v, 2) + ' mm', goal: v => t(v === 'weight' ? 'goalWeight' : 'goalStiff'), cycles: v => t({ 0: 'c0', 1000: 'c1e3', 10000: 'c1e4', 100000: 'c1e5', 1000000: 'c1e6' }[v]), lean: v => t(v ? 'yes' : 'no') };
+export const LABEL = { shape: 'l_shape', build: 'buildQ', supports: 'supQ', pattern: 'patQ', material: 'matQ', sf: 'l_sf', precision: 'timeQ', machine: 'printerQ', nozzle: 'nozzle', lh: 'lh', goal: 'goal', cycles: 'cycles', lean: 'l_lean' };
 export const total = r => r.result.mass + (r.result.print?.support || 0), moves = r => Math.max(...r.result.cases.map(c => c.dmax));
 export const isDone = r => r.state === 'done';
 // loads of a version, to know whether two of them can be compared at all

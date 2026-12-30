@@ -1,16 +1,34 @@
 // A shape that keeps changing without ever jumping. The optimiser sends its density every few tenths of a second; what is on
-// screen glides from one to the next and its surface is drawn again on every frame, with normals taken from the field.
+// screen glides from one to the next, with normals taken from the field. The drawing happens in a thread of its own, so the
+// page only has to show it and the camera keeps moving evenly.
 import { Geo } from './finish.js';
 
+// on the page: asks for the next shape as soon as the last one is on screen
 export class Flow {
-  constructor() { Geo.create().then(g => { this.geo = g; }); this.now = null; this.goal = null; this.calm = 0.3; }
-  stop() { this.now = this.goal = null; }
+  constructor() { this.age = 0; this.sent = 0; this.wait = 0; this.old = []; this.time = 0; }
+  thread() { if (this.w) return this.w; const w = this.w = new Worker(new URL('./flow-worker.js', import.meta.url), { type: 'module' }); w.onmessage = ({ data: m }) => { this.busy = false; if (m.age !== this.age) return; if (m.type === 'ready') { this.ready?.(); return; } this.moving = this.film ? m.t !== this.moment : m.moving || m.n < this.sent; if (m.pos) this.next = m; }; w.onerror = e => { console.warn('live shape', e.message); this.busy = false; this.moving = false; }; return w; }
+  stop() { this.age++; this.sent = 0; this.moving = false; this.next = null; this.film = false; }
+  end() { this.stop(); this.w?.terminate(); this.w = null; this.busy = false; }
   // F: { f, nx, ny, nz, h, org }, positive inside
+  to(F) { if (this.film) this.stop(); this.thread().postMessage({ type: 'to', age: this.age, F }, [F.f.buffer]); this.sent++; this.moving = true; }
+  // the recorded scene; at(t) asks for its shape at moment t
+  open() { this.stop(); this.film = true; return new Promise(ok => { this.ready = ok; this.thread().postMessage({ type: 'open', age: this.age }); }); }
+  at(t) { this.moment = t; this.moving = true; }
+  // called on every frame; returns a new shape when there is one
+  step(dt) {
+    this.time += dt; const m = this.next; this.next = null; if (m) this.wait = Math.min(0.12, 0.5 * m.cost); this.wait -= dt;
+    if (this.moving && !this.busy && this.w && this.wait <= 0) { this.busy = true; this.w.postMessage({ type: 'step', age: this.age, dt: Math.min(0.25, this.time), t: this.film ? this.moment : undefined, back: this.old }, this.old); this.old = []; this.time = 0; }
+    if (m) this.old.push(m.pos.buffer, m.nor.buffer, m.tri.buffer); return m;
+  }
+}
+// in the thread: the state between two densities
+export class Glide {
+  constructor(geo) { this.geo = geo; this.now = null; this.goal = null; this.calm = 0.3; }
   to(F) {
     const G = this.now; if (G && (G.nx !== F.nx || G.ny !== F.ny || G.nz !== F.nz || G.h !== F.h)) this.now = { ...F, f: onto(G, F) }; else if (!G) this.now = { ...F, f: F.f.slice() }; this.goal = F.f; this.moving = true; this.fresh = true;
   }
   step(dt) { // the surface of this moment, or null when nothing moved
-    if (!this.geo || !this.now || !this.moving) return null; const { f, nx, ny, nz, h, org } = this.now, g = this.goal, k = 1 - Math.exp(-dt / this.calm); let far = 0; for (let i = 0; i < f.length; i++) { const d = g[i] - f[i]; f[i] += k * d; const a = d < 0 ? -d : d; if (a > far) far = a; }
+    if (!this.now || !this.moving) return null; const { f, nx, ny, nz, h, org } = this.now, g = this.goal, k = 1 - Math.exp(-dt / this.calm); let far = 0; for (let i = 0; i < f.length; i++) { const d = g[i] - f[i]; f[i] += k * d; const a = d < 0 ? -d : d; if (a > far) far = a; }
     if (far < 0.006 && !this.fresh) this.moving = false; this.fresh = false; return surface(this.geo, f, [nx, ny, nz], h, org);
   }
 }

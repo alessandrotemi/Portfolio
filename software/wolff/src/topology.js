@@ -81,21 +81,23 @@ export class Topology {
     const { S, fr } = this, { fem, ne } = S, p = 3, A = new Int32Array(ne), co = new Float32Array(ne), zero = new Float32Array(ne);
     for (let e = 0; e < ne; e++) co[e] = fr[e] * (EMIN + (1 - EMIN) * phi[e] ** p);
     fem.setElements(A, co, A, zero); fem.assemble();
-    const NC = S.cases.length, C = [], U = [], dC = [], PN = [], dP = []; let its = 0, fmax = 0; const use = this.use = new Float32Array(ne);
+    const NC = S.cases.length, U = [], dC = [], S6 = [], PN = [], dP = []; let its = 0, fmax = 0; const use = this.use = new Float32Array(ne);
+    const { its: n0, C } = await S.settle(w.tol, 120, q => this.weight(q, phi)); its += n0;
     for (let c = 0; c < NC; c++) {
-      const q = S.cases[c], pb = q.gravity ? this.weight(q, phi) : q.pb; its += fem.solve(pb, q.px, w.tol, 120); C.push(fem.x.dot(pb, q.px, fem.n)); const E = fem.energy(q.px, q.px), d = new Float32Array(ne);
+      const q = S.cases[c], E = fem.energy(q.px, q.px), d = new Float32Array(ne);
       for (let e = 0; e < ne; e++) d[e] = -p * (1 - EMIN) * phi[e] ** (p - 1) * fr[e] * E[e]; dC.push(d); U.push(q.px);
       if (w.tick) await w.tick();
       if (!w.stress) { this.failure(phi, fem.strain(q.px, S.g.h), w.P, use); continue; }
       const r = this.failure(phi, fem.strain(q.px, S.g.h), w.P, use); PN.push(r.pn); fmax = Math.max(fmax, r.max);
-      this.pa ||= fem.vec(); this.lam[c] ||= fem.vec(); const b = fem.f64(this.pa); b.fill(0); fem.strainT(r.s6, S.g.h, this.pa);
-      its += fem.solve(this.pa, this.lam[c], Math.max(1e-3, w.tol), 120); const G = fem.energy(this.lam[c], q.px), d2 = r.d; for (let e = 0; e < ne; e++) d2[e] -= p * (1 - EMIN) * phi[e] ** (p - 1) * fr[e] * G[e]; dP.push(d2);
+      S6.push(r.s6); dP.push(r.d);
       if (w.tick) await w.tick();
     }
-    return { C, dC, PN, dP, its, fmax: fmax || this.reading(use, phi) };
+    // every situation gets its share k(c) of the objective, known once all are read; the adjoint solutions then give the rest at once
+    const rest = async k => { const d = new Float32Array(ne); if (!S6.length) return d; its += await S.adjoint(this.lam, (c, p) => { const s = S6[c], f = k(c); for (let i = 0; i < s.length; i++) s[i] *= f; fem.strainT(s, S.g.h, p); }, Math.max(1e-3, w.tol), w.tick); S.basis.forEach((q, i) => { const G = fem.energy(this.lam[i], q.px); for (let e = 0; e < ne; e++) d[e] -= p * (1 - EMIN) * phi[e] ** (p - 1) * fr[e] * G[e]; }); return d; };
+    return { C, dC, PN, dP, rest, its, fmax: fmax || this.reading(use, phi) };
   }
   // highest index once the 0.2 % most loaded volume is left out
-  reading(use, phi) { const { S, fr } = this, v = []; let tot = 0; for (let e = 0; e < use.length; e++) { const w = fr[e] * phi[e]; if (S.hot[e] || w < 0.05) continue; tot += w; v.push([use[e], w]); } v.sort((a, b) => b[0] - a[0]); let s = 0, i = 0; while (i < v.length - 1 && s < 0.002 * tot) s += v[i++][1]; return v.length ? v[i][0] : 1; }
+  reading(use, phi) { const { S, fr } = this, v = []; let tot = 0; for (let e = 0; e < use.length; e++) { const w = fr[e] * phi[e]; if (S.hot[e] || w < 0.05) continue; tot += w; v.push([use[e], w]); } v.sort((a, b) => b[0] - a[0]); const most = S.spare(tot); let s = 0, i = 0; while (i < v.length - 1 && s < most) s += v[i++][1]; return v.length ? v[i][0] : 1; }
   // load vector of a case that includes self weight. share: mass per voxel relative to solid
   weight(c, share) { const { S, fr } = this, { fem, mat } = S, p = this.pgr ||= fem.vec(), b = fem.f64(p); b.set(fem.f64(c.pb)); const k = S.V * S.volScale * mat.rho * 1e-6 / 8; for (let e = 0; e < S.ne; e++) { const m = fr[e] * share[e] * k; for (let n = 0; n < 8; n++) { const v = 3 * fem.en[8 * e + n]; for (let a = 0; a < 3; a++) b[v + a] += m * c.gravity[a]; } } return p; }
   // p-norm of the failure index (von Mises along the layers, separation across them), with its derivatives
@@ -121,7 +123,7 @@ export class Topology {
     this.phi = pn.y; this.ero = pe.y; if (!this.C0) this.C0 = R.C.slice(); if (!this.PN0 && R.PN.length) this.PN0 = R.PN.slice();
     // worst case over the load cases, smoothly
     const q = 6, J = Math.pow(R.C.reduce((s, c, i) => s + (c / this.C0[i]) ** q, 0), 1 / q), d = new Float32Array(ne); R.C.forEach((c, i) => { const k = Math.pow(c / this.C0[i], q - 1) * Math.pow(J, 1 - q) / this.C0[i] / J; for (let e = 0; e < ne; e++) d[e] += k * R.dC[i][e]; });
-    let T = 0; if (stress > 0) { T = Math.pow(R.PN.reduce((s, c) => s + c ** q, 0), 1 / q); R.PN.forEach((c, i) => { const k = stress * Math.pow(c, q - 1) * Math.pow(T, 1 - q) / T; for (let e = 0; e < ne; e++) d[e] += k * R.dP[i][e]; }); this.ref = R.fmax; }
+    let T = 0; if (stress > 0) { T = Math.pow(R.PN.reduce((s, c) => s + c ** q, 0), 1 / q); const K = c => stress * Math.pow(R.PN[c], q - 1) * Math.pow(T, 1 - q) / T, D = await R.rest(K); R.PN.forEach((_, i) => { const k = K(i); for (let e = 0; e < ne; e++) d[e] += k * R.dP[i][e]; }); for (let e = 0; e < ne; e++) d[e] += D[e]; this.ref = R.fmax; }
     if (this.o.props > 0) this.props(pe.y, d, 1.5 * this.o.props / vf); // at a fixed volume, a percent of material is worth about 1.5 percent of stiffness
     const df = this.filterT(this.projectT(xt, beta, 0.5 + delta, this.printT(pe, d)));
     let v = 0; const dv = new Float32Array(ne); for (let e = 0; e < ne; e++) { v += fr[e] * pn.y[e]; dv[e] = fr[e] / this.vfull; } v /= this.vfull;

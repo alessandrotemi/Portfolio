@@ -1,6 +1,7 @@
 // Number formats and the strength-against-weight chart.
 import { t, locale } from './i18n.js';
 export const num = (v, d = 1) => v === null || v === undefined || Number.isNaN(v) ? '–' : v.toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d });
+export const brief = v => num(v, Math.abs(v - Math.round(v)) < 0.05 ? 0 : 1); // 3, not 3.0
 export const grams = v => v >= 1000 ? num(v / 1000, 2) + '\u00a0kg' : num(v, v < 100 ? 1 : 0) + '\u00a0g';
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const SERIES = { wolff: '#e5383b', density: '#3d8bd9', walls: '#b8811f' };

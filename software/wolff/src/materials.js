@@ -28,6 +28,9 @@ export const MATERIALS = {
   tough:   { name: 'Tough 2000', tech: 'sla', E: 1800, ez: 1, s: 40, sz: 38, nu: 0.40, rho: 1.18, fat: 0.10, k: 5.5, src: L },
   rigid:   { name: 'Glass-filled resin', tech: 'sla', E: 4100, ez: 1, s: 65, sz: 60, nu: 0.36, rho: 1.36, fat: 0.10, k: 5.5, src: U }
 };
+// Data sheets measure bars printed slowly and warm. In an ordinary print the layers hold less: across them no more than 70 % of
+// the strength along them is ever used
+for (const m of Object.values(MATERIALS)) if (m.tech === 'fdm') m.sz = Math.min(m.sz, Math.round(0.7 * m.s));
 // Allowed share of the static strength after n cycles (maximum stress of the cycle)
 export function fatigueFactor(mat, n) {
   if (!n || n < 2) return 1;

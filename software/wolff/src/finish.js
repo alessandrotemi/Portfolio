@@ -21,7 +21,8 @@ export class Geo {
 
 // What a machine can print well decides the starting values, all in millimetres.
 // smooth: evens out waves; edge: radius of outer edges (nothing thinner than twice this survives); inner: radius of inner
-// corners; blend: how softly new surfaces run into original faces; grow: added all over; cell: size of the mesh
+// corners; blend: how softly new surfaces run into original faces; slim: thickness that every branch and wall reaches;
+// gap: openings narrower than this are closed; // grow: added all over; cell: size of the mesh
 export function finishFor(p) {
   const r = v => Math.round(v * 20) / 20; if (p.tech === 'fdm') { const e = Math.max(1.8 * p.w, 3 * p.lh); return { smooth: 1.6, edge: r(e), inner: r(1.6 * e), blend: r(1.6 * e), grow: 0, least: r(e), cell: r(Math.max(0.35, Math.min(1.2, p.w))) }; }
   return p.tech === 'sla' ? { smooth: 0.8, edge: 0.4, inner: 0.8, blend: 0.8, grow: 0, least: 0.4, cell: 0.35 } : { smooth: 1, edge: 0.6, inner: 1, blend: 1, grow: 0, least: 0.6, cell: 0.45 };
@@ -33,7 +34,7 @@ export async function finish(base, o, geo, live = false) {
   geo ||= shared ||= await Geo.create(); const { x } = geo, near = base.near ||= new Map(), kept = near.get(o.cell), G = kept?.G || regrid(base, o.cell), { nx, ny, nz, h, org } = G, dim = [nx, ny, nz], N = nx * ny * nz, m0 = x.mark(), P = geo.put(Float32Array, base.mesh.pos), T = geo.put(Int32Array, base.mesh.tri), nt = base.mesh.tri.length / 3;
   try {
     const pb = geo.room(4 * N), pd = geo.room(4 * N), tmp = geo.room(4 * N), pid = geo.room(4 * N), pv = geo.room(N), D = () => geo.f32(pd, N), B = () => geo.f32(pb, N), dist = (p, band) => x.redistance(p, tmp, nx, ny, nz, h, band);
-    const far = 6 + 2 * h, reach = Math.min(far, Math.max(o.edge, o.inner, o.blend) + 2 * h + Math.abs(o.grow)); let id;
+    const far = 6 + 2 * h, reach = Math.min(far, Math.max(o.edge, o.inner, o.blend, 0.55 * (o.slim || 0)) + 2 * h + Math.abs(o.grow)); let id;
     if (kept) { id = kept.id; D().set(kept.d); B().set(kept.b); new Int32Array(x.memory.buffer, pid, N).set(id); }
     else { // the original part and the design as distance fields
       const R = live ? far : reach; x.inside(P, T, nt, nx, ny, nz, h, ...org, pv); x.near_mesh(P, T, nt, nx, ny, nz, h, ...org, 1.9, pd, pid); id = new Int32Array(x.memory.buffer, pid, N).slice();
@@ -63,9 +64,12 @@ export async function finish(base, o, geo, live = false) {
       const b = B(), X = nx * ny, mid = new Uint8Array(N), top = -0.22 * r, low = 0.45 * r; let n = 0; for (let i = X; i < N - X; i++) { const v = I[i]; if (v > top || b[i] < low) continue; if ((v <= I[i - 1] && v <= I[i + 1]) || (v <= I[i - nx] && v <= I[i + nx]) || (v <= I[i - X] && v <= I[i + X])) { mid[i] = 1; n++; } }
       n = n && lines(mid, nx, ny, 4 * r / h); if (n) { const b = B(); for (let i = 0; i < N; i++) b[i] = mid[i] ? -0.5 * h : reach; dist(pb, reach); const q = B(), d = D(); for (let i = 0; i < N; i++) q[i] = Math.max(d[i], Math.min(I[i], q[i] - 1.04 * r + 0.3 * h)); round(); }
     }
-    if (o.inner > 0) {
-      let gap = null; if (wide) { dist(pb, reach); gap = heart(geo, B().map(v => -v), G, 0.5 * o.inner, reach, Math.max(1.2 * least, 0.3 * o.inner)); } // slender gaps stay open too, unless they are mere grooves
-      shift(-o.inner); dist(pb, reach + o.inner); shift(o.inner); if (gap) { const b = B(), k = 0.4 * o.inner; for (let i = 0; i < N; i++) { const u = b[i], v = -gap[i], q = k - Math.abs(u - v); b[i] = (u > v ? u : v) + (q > 0 ? q * q / k * 0.25 : 0); } } meet(0); }
+    const close = () => { // inner corners get their radius, narrow openings go
+      let gap = null; if (wide) { dist(pb, reach); gap = heart(geo, B().map(v => -v), G, 0.5 * o.inner, reach, Math.max(1.2 * least, 0.3 * o.inner, 0.5 * (o.gap || 0))); } // slender gaps stay open too, unless they are mere grooves
+      shift(-o.inner); dist(pb, reach + o.inner); shift(o.inner); if (gap) { const b = B(), k = 0.4 * o.inner; for (let i = 0; i < N; i++) { const u = b[i], v = -gap[i], q = k - Math.abs(u - v); b[i] = (u > v ? u : v) + (q > 0 ? q * q / k * 0.25 : 0); } } meet(0); };
+    // narrow openings are closed first: what fills them is a thin skin, which then becomes as thick as everything else
+    const fill = () => { if (!(o.slim > 2 * least)) return; dist(pb, reach); const F = firm(geo, B(), G, 0.5 * o.slim, reach); if (F) { union(F, 0.6 * o.slim); dist(pb, reach); meet(0); } };
+    if (o.inner > 0) { if (o.slim > 2 * least) { close(); fill(); } close(); } fill();
     // several effects together could still have worn a slender branch through: its heart comes back
     if (strong) { union(H, 0.8); dist(pb, reach); meet(0); }
     // moving a surface back and forth on a grid leaves scratches one cell wide: they go, the original faces stay
@@ -102,8 +106,26 @@ function heart(geo, f, { nx, ny, nz, h }, deep, band, low = 0.3 * h) {
     const k = 0.75 * (1 - 0.4 * ease((r / deep - 1) / 1.2)) * (1 - ease((w - 0.05) / 0.35)) * (1 - ease((q / r - 1.35) / 0.4)); if (k > 0.05) { o[i] = -r * k; n++; }
   }
   if (!n) return null; spread(o, nx, ny, nz, h);
-  // the balls sit on grid points, which leaves bumps where a wall ends: evened out, without losing more than a third of a millimetre
-  const m0 = geo.x.mark(), p = geo.put(Float32Array, o), t = geo.room(4 * N); geo.x.blur(p, t, nx, ny, nz, 1.1 / h); const e = geo.f32(p, N); for (let i = 0; i < N; i++) { const v = o[i] + 0.33; o[i] = e[i] < v ? e[i] : v; } geo.x.release(m0); return o;
+  even(geo, o, 1.1, 0.33, nx, ny, nz, h); return o;
+}
+// Balls sit on grid points, which leaves bumps and ripples: evened out, without losing more than `most` millimetres
+function even(geo, o, wide, most, nx, ny, nz, h) {
+  const N = o.length, m0 = geo.x.mark(), p = geo.put(Float32Array, o), t = geo.room(4 * N); geo.x.blur(p, t, nx, ny, nz, wide / h); const e = geo.f32(p, N); for (let i = 0; i < N; i++) { const v = o[i] + most; o[i] = e[i] < v ? e[i] : v; } geo.x.release(m0);
+}
+// Branches and walls thinner than 2 * half: balls of that radius along their middle, less and less of them where the middle is
+// not clear. Short stubs are not worth it: a group of cells has to be longer than the thickness it would get.
+// f: distance, negative inside; valid up to `band`
+function firm(geo, f, { nx, ny, nz, h }, half, band) {
+  const X = nx * ny, N = X * nz, o = new Float32Array(N).fill(1e3), g = 0.5 / h, top = Math.min(half, 0.96 * band), rays = [], on = new Uint8Array(N), neck = new Uint8Array(N), ease = x => { const q = x < 0 ? 0 : x > 1 ? 1 : x; return q * q * (3 - 2 * q); }; for (const c of [-1, 0, 1]) for (const b of [-1, 0, 1]) for (const a of [-1, 0, 1]) if (a || b || c) rays.push([a, b, c].map(v => v / Math.hypot(a, b, c)));
+  for (let i = X; i < N - X; i++) {
+    const r = -f[i]; if (r < 0.5 * h || r >= top) continue; const a = (f[i + 1] - f[i - 1]) * g, b = (f[i + nx] - f[i - nx]) * g, c = (f[i + X] - f[i - X]) * g, w = a * a + b * b + c * c; if (w > 0.35) continue;
+    // next to something thicker the branch is only its root, and on a rounded edge the depth keeps growing, on one side only.
+    // Where it grows on both sides this is a neck, the weakest spot there is: it counts however short it is
+    let q = r, waist = 0; const s = 1.1 * r / h, x = i % nx, y = Math.floor(i / nx) % ny, z = Math.floor(i / X), deep = (s, a, b, c) => { const u = Math.round(x + a * s), v = Math.round(y + b * s), w = Math.round(z + c * s); return u >= 0 && v >= 0 && w >= 0 && u < nx && v < ny && w < nz ? -f[u + nx * (v + ny * w)] : 0; };
+    for (let e = 0; e < 13; e++) { const [a, b, c] = rays[e], t = Math.max(s, 2), g = deep(t, a, b, c), m = deep(-t, a, b, c); if (g > 1.12 * r && m > 1.12 * r) waist++; else q = Math.max(q, deep(s, a, b, c), deep(-s, a, b, c)); }
+    const k = (1 - ease((w - 0.04) / 0.31)) * (1 - ease((q / r - 1.35) / 0.4)); if (k > 0.05) { o[i] = -(r + (half - r) * k); on[i] = 1; if (waist) neck[i] = 1; }
+  }
+  const n = lines(on, nx, ny, 2 * half / h); let any = n; for (let i = 0; i < N; i++) if (!on[i]) { if (neck[i]) any++; else o[i] = 1e3; } if (!any) return null; spread(o, nx, ny, nz, h); even(geo, o, 0.4 * half, 0.2 * half, nx, ny, nz, h); return o;
 }
 // every cell takes the smallest of its neighbours plus the way there, in two passes
 function spread(o, nx, ny, nz, h) {

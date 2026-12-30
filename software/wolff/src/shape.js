@@ -38,7 +38,7 @@ export async function shape(job, o, say = async () => {}, tick = async () => {})
   // o: { mat, limits, pattern, sf, cycles, buckling, effort, member, keep, overhang, envelope }
   const tags = tagFaces(job), E = o.effort; let dom = { mesh: job.mesh, patch: tags.tag };
   if (o.envelope) dom = await envelope(job, tags, o.envelope);
-  const J = retag(job, tags, dom.patch), mk = async (cells, clear) => { const S = new Study({ mesh: dom.mesh, ...J, mat: o.mat, pattern: o.pattern === 'lines' ? 'gyroid' : o.pattern, target: cells, limits: o.limits, cycles: o.cycles, useBuckling: o.buckling, clear }); await S.init(); return S; };
+  const J = retag(job, tags, dom.patch), mk = async (cells, clear) => { const S = new Study({ member: o.member, lean: o.lean, mesh: dom.mesh, ...J, mat: o.mat, pattern: o.pattern === 'lines' ? 'gyroid' : o.pattern, target: cells, limits: o.limits, cycles: o.cycles, useBuckling: o.buckling, clear }); await S.init(); return S; };
   const cfg = { member: o.member, keep: o.keep, overhang: o.overhang, props: o.props }, first = { ...cfg, overhang: o.overhang || o.props > 0 }; /* where supports have a price the layouts start without any; the refinement adds the ones that pay off */ const own = Math.abs(volume(job.mesh)), more = Math.min(2.6, Math.pow(Math.abs(volume(dom.mesh)) / own, 0.65)); // room to grow needs more voxels for the same detail
   let S = await mk(E.coarse * more), T = new Topology(S, first), r, v = 1; const full = S.vol * o.mat.rho / 1000, rel = Math.min(1, own / S.vol), base = T.vsolid + 0.1 * rel, starts = [];
   // 1. carve: the stiffest layout with less and less material. The layouts met on the way are the starting shapes
@@ -66,10 +66,10 @@ export async function shape(job, o, say = async () => {}, tick = async () => {})
   // as it is, then with a sharper line between full and empty, and sharper again only if the real body turns out too weak
   const rough = { ...o.finish, cell: Math.max(o.finish.cell, 0.9) }, cast = () => { const D = C.fields(C.beta || 8); return cast_({ finish: rough, member: o.member, feet: !!o.overhang, job, tags, dom, S, t: D.t, r: D.r, phi: C.phi.slice(), solid: C.solid, own, info: { sf: r.sf, mass: r.m * full, gray: r.gray, h: S.g.h, cells: S.ne, tried } }); };
   const final = m => cast_({ ...m.keep, finish: o.finish });
-  let best = await cast(); if (!o.judge) return final(best); let mark = await o.judge(best);
+  let best = await cast(); if (!o.judge) return final(best); let mark = await o.judge(best), worse = 0;
   for (const [beta, n] of [[13, 14], [24, 14], [40, 16]]) {
     if (beta > 13 && (o.mass || mark.sf > 0.75 * o.sf)) break; C.beta = beta; C.opt.reset(); C.mv = 0.05; C.best = null; r = await run(C, n, 'sharpen', 0, 1, beta > 13 ? 1.12 : 1.04);
-    const M = await cast(), q = await o.judge(M); if (q.score < mark.score) { best = M; mark = q; }
+    const M = await cast(), q = await o.judge(M); if (q.score < mark.score) { best = M; mark = q; worse = 0; } else if (++worse > 1) break;
   }
   return final(best);
 }

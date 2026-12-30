@@ -14,7 +14,7 @@ function start(){const b=Uint8Array.from(atob(TREE_S),c=>c.charCodeAt(0)),d=new 
 loadTree=()=>{loadTree=()=>{};const s=document.createElement('script');s.src='tree.js?v=31';s.onload=()=>{try{start()}catch(e){console.error(e);if($('t3w'))$('t3w').textContent='The tree did not load.'}};s.onerror=()=>$('t3w').textContent='The tree did not load.';document.body.append(s)}}
 /* ---------- the part, and the switch between the two ---------- */
 {let live=null,seen=true,cur='sw';const awake=()=>live?.on(seen&&cur==='sw');
-import('./wolff-live.js?v=1').then(m=>m.wolffLive($('w3'),$('w3r'),calm)).then(v=>{live=v;$('w3w').remove();awake()}).catch(e=>{console.warn(e);$('w3').replaceChildren();$('w3w').textContent='3D is not available in this browser.'});
+import('./wolff-live.js?v=2').then(m=>m.wolffLive($('w3'),$('w3r'),calm)).then(v=>{live=v;$('w3w').remove();awake()}).catch(e=>{console.warn(e);$('w3').replaceChildren();$('w3w').textContent='3D is not available in this browser.'});
 new IntersectionObserver(es=>{seen=es.at(-1).isIntersecting;awake()}).observe($('w3').closest('.tree'));
 $('pick').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.s===cur)return;cur=b.dataset.s;press($('pick'),b);$('sw').hidden=cur!=='sw';$('sc').hidden=cur!=='sc';if(cur==='sc')loadTree();awake()}}
 }
