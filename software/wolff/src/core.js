@@ -1,7 +1,7 @@
 // What all parts of the page share: its state, the numbers behind a version, and the pieces the panel is made of.
 import { MODELS, defaults } from './models.js';
-import { MATERIALS } from './materials.js';
-import { MACHINES } from './printers.js';
+import { MATERIALS, edge } from './materials.js';
+import { MACHINES, melts } from './printers.js';
 import { limitsFor, memberFor, BUILD } from './pipeline.js';
 import { bounds } from './geometry.js';
 import { num } from './chart.js';
@@ -11,7 +11,7 @@ export const $ = i => document.getElementById(i), all = (q, r = document) => [..
 export const DEFAULTS = { tech: 'fdm', machine: 'a1', nozzle: 0.4, grain: 1, pace: 1, material: 'pla', pattern: 'gyroid', goal: 'weight', build: 'normal', sf: 3, uniform: 25, cycles: 0, buckling: true, lean: true, shape: 'organic', supports: 'few', keepDepth: 2.5, member: 0, room: 15, precision: 'balanced', w: 0.45, lh: 0.2, walls: 3, wallsMax: 12, skins: 4, rmin: 15, rmax: 50, skin: 1.2, skinMax: 4, wall: 0.8, angle: 24, custom: {} };
 export const FRESH = { fixed: [], open: [], cur: 0, tool: null, rank: null, error: '', said: {}, edit: null, model: null };
 export const LIBRARY = 5; // the step that shows what was saved
-export const S = { ...FRESH, step: 0, mesh: null, name: '', face: null, cases: [], p: { ...DEFAULTS }, run: 0, project: '', compare: false, among: null, duel: null, by: 'total', rev: 0, view: 'shape', tab: 'sum', cut: {}, axis: 1, layer: 1, template: null, details: {}, vary: '', marked: new Set(), picks: { shape: ['organic', 'grow', 'keep'], build: ['light', 'normal', 'sturdy'], supports: ['none', 'few', 'free'], pattern: ['gyroid', 'diamond', 'fischer'], material: [] } };
+export const S = { ...FRESH, step: 0, mesh: null, name: '', face: null, cases: [], p: { ...DEFAULTS }, run: 0, project: '', compare: false, among: null, duel: null, by: 'total', rev: 0, view: 'shape', tab: 'sum', cut: {}, axis: 1, layer: 1, template: null, details: {}, vary: '', marked: new Set(), picks: { shape: ['organic', 'grow', 'keep'], build: ['extreme', 'normal'], supports: ['none', 'few', 'free'], pattern: ['gyroid', 'diamond', 'fischer'], material: [] } };
 // filled in by app.js: { view, runs, library, geo, draw, stage, ... }
 export const app = {};
 export const run = () => app.runs.get(S.run);
@@ -20,7 +20,17 @@ export const mat = (p = S.p) => ({ ...MATERIALS[p.material], ...p.custom });
 // settings as the page shows them -> as the pipeline takes them
 export const toJob = p => ({ ...p, supports: p.tech === 'sls' ? 'none' : p.supports, rmin: p.rmin / 100, rmax: p.rmax / 100, uniform: p.uniform / 100, custom: { ...p.custom } });
 // how sturdy: safety factor, leaning loads and the thickness of the branches in one choice
-export const built = (p, v) => ({ ...p, build: v, sf: BUILD[v].sf, lean: BUILD[v].lean, member: 0 }), isBuilt = p => p.build && BUILD[p.build].sf === p.sf && BUILD[p.build].lean === p.lean && !p.member ? p.build : '';
+// Extreme also takes thinner walls and sparser infill; leaving it puts back what it had changed
+export const wallsFor = d => d < 0.3 ? 5 : d > 0.5 ? 2 : 3, thinWalls = p => Math.max(2, Math.round(0.9 / p.w));
+export const built = (p, v) => {
+  const B = BUILD[v], o = { ...p, build: v, sf: B.sf, lean: B.lean, member: 0 }; if (v === p.build) return o;
+  if (B.walls) return { ...o, walls: Math.min(p.walls, thinWalls(p)), rmin: Math.min(p.rmin, B.rmin), skin: Math.min(p.skin, B.skin) };
+  return BUILD[p.build]?.walls ? { ...o, walls: wallsFor(p.nozzle), rmin: DEFAULTS.rmin, skin: DEFAULTS.skin } : o;
+};
+// the material with the most strength for its weight that this printer can melt, and by how much it beats the present one.
+// far: the one it could melt inside a closed chamber
+export const strongest = p => { const m = MACHINES[p.machine], now = mat(p), L = Object.keys(MATERIALS).filter(k => melts(m, MATERIALS[k])).sort((a, b) => edge(MATERIALS[b]) - edge(MATERIALS[a])), far = Object.keys(MATERIALS).filter(k => melts({ ...m, box: true }, MATERIALS[k])).sort((a, b) => edge(MATERIALS[b]) - edge(MATERIALS[a]))[0]; return { key: L[0], gain: edge(MATERIALS[L[0]]) / edge(now), far, more: edge(MATERIALS[far]) / edge(now) }; };
+export const isBuilt = p => p.build && BUILD[p.build].sf === p.sf && BUILD[p.build].lean === p.lean && !p.member ? p.build : '';
 export const branch = (p, mesh, free) => memberFor({ ...toJob(p), ...(free ? { member: 0 } : {}) }, mesh && bounds(mesh).size);
 export const rangeOf = p => ({ rmin: p.rmin, rmax: limitsFor(p).rmax });
 

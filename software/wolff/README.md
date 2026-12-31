@@ -32,11 +32,16 @@ Fourteen ready-made parts have their sizes on sliders, with holds and loads alre
 
 | | Holds | Load may lean by | Thinnest branch, on a 100 × 100 mm part |
 |---|---|---|---|
-| Light | 2 times the load | 8° | 4.5 mm |
+| Extreme | 1.5 times the load | 8° | 3.5 mm |
+| Light | 2 times | 8° | 4.5 mm |
 | **Sturdy** (default) | 3 times | 15° | 7 mm |
 | Extra sturdy | 4 times | 15° | 10 mm |
 
-A shape carved for one exact direction is surprisingly weak in all others: with version 2.1 a load leaning by 20 degrees took the safety factor of the bracket from 2 to 0.85, and that of the connecting rod to 0.26. Now the leaning load is part of the optimisation itself. Every number can be changed one by one in the advanced settings.
+A shape carved for one exact direction is surprisingly weak in all others: with version 2.1 a load leaning by 20 degrees took the safety factor of the bracket from 2 to 0.85, and that of the connecting rod to 0.26. Now the leaning load is part of the optimisation itself.
+
+**Extreme** is for the least weight: drones, competitions, parts you can test and replace. The margin is thin, walls start from two lines instead of three, infill from 10 % instead of 15 %, and the search tries more layouts, starting from much emptier ones, and compares them as real bodies before it goes on. Dead ends are cut off, and branches that would bend sideways before they break get thicker. Because the shape can only shrink as far as the material allows, the page also names the strongest filament your printer can melt and what it is worth against the one you chose. Print one and load it before you trust it, and never use it where a failure could hurt somebody.
+
+Every number can be changed one by one in the advanced settings.
 
 ## Results on the built-in examples
 
@@ -61,7 +66,34 @@ PLA with the values of Bambu Lab's data sheet, gyroid, "Sturdy" (3 times the loa
 
 Version 2.2.0, with the faces and loads the page itself proposes, run in Node: 3 to 6 minutes each for most parts, with two of them side by side on two cloud cores. Rounding differs a little from one browser to the next, and the search can then settle on a slightly different shape and weight. For the foot, a plain column in compression, carving brings nothing, so Wolff keeps the original shape and grades its infill. All weights are calculated, not weighed. The two columns in the middle come from the quick comparison on the coarser grid and err on the light side: chosen as a version of its own (*As it is*) and checked on the finer grid, the bracket in its original shape weighs 73.3 g. The real saving is therefore a little larger than the last column says.
 
+Version 2.3.0 was checked on four of them: hook and lever come out the same, the foot at 73.4 g and the bracket at 58.0 g.
+
 Parts are heavier than in the table of version 2.1.2, on purpose: that one designed for the exact direction of the load alone, with branches down to 4 mm. Its bracket weighed 44 g instead of 60 g, but lost about a third of its safety factor as soon as the load leaned by 10 degrees.
+
+### At the limit
+
+The same parts at the *Extreme* level (1.5 times the load) in PPA-CF, against the *Sturdy* ones in PLA above. Both the margin and the material change, so this is how far the weight can go, not a like-for-like comparison.
+
+| Part | Sturdy, PLA | Extreme, PPA-CF | Supports | Safety factor | Load leaning 20° | Less weight |
+|---|---|---|---|---|---|---|
+| Wall bracket, 1500 N | 60.1 g | **21.8 g** | 0.8 g | 1.6 | 1.3 | 64 % |
+| Shelf support, 1000 N | 61.4 g | **38.8 g** | 0.3 g | 4.3 | 3.1 | 37 % |
+| Lever, 150 N | 25.8 g | **8.5 g** | 0.8 g | 1.5 | 0.9 | 67 % |
+| Bell crank, 250 N and 330 N | 31.8 g | **12.0 g** | 0.2 g | 1.5 | 1.1 | 62 % |
+| Connecting rod, 450 N and 300 N | 42.5 g | **14.2 g** | 1.9 g | 1.7 | 0.8 | 67 % |
+| Hook, 150 N | 18.6 g | **8.9 g** | 0.2 g | 1.5 | 0.9 | 52 % |
+| Handle, 400 N | 23.7 g | **15.0 g** | 0.5 g | 4.1 | 4.4 | 37 % |
+| Pipe support, 900 N and 350 N | 40.1 g | **22.4 g** | 1.3 g | 3.3 | 1.8 | 44 % |
+| Drone arm, 48 N and 32 N | 26.9 g | **13.7 g** | 1.3 g | 1.6 | 1.6 | 49 % |
+| Beam, 80 N | 21.8 g | **6.8 g** | 1.0 g | 1.5 | 1.2 | 69 % |
+| Foot, 6000 N in compression | 74.9 g | **25.1 g** | 0.2 g | 1.5 | 1.2 | 66 % |
+| Branch joint, 4 × 500 N | 73.0 g | **44.5 g** | 2.5 g | 1.5 | 1.0 | 39 % |
+| Space-frame node, 5 × 280 N | 103.0 g | **57.2 g** | 14.0 g | 1.8 | 1.2 | 44 % |
+| Corner joint, two situations | 48.9 g | **27.8 g** | 11.1 g | 1.5 | 1.3 | 43 % |
+
+Version 2.3.0, "Balanced" precision, 6 to 29 minutes each under the same conditions. In PLA the Extreme level takes the bracket to 30.3 g, the lever to 13.2 g, the hook to 11.2 g and the beam to 10.2 g, between 40 and 53 % less than Sturdy. "Maximum" precision tries one more layout and took the bracket to 20.7 g, but did not help the hook or the lever.
+
+Where the safety factor stays far above 1.5 (shelf, handle, pipe support), walls, infill and branches are already as thin as they can be printed, and a weaker, lighter material would do. Where the last but one column falls below 1 (lever, rod, hook), a load leaning by 20 degrees would break the part: the app says so next to the result.
 
 ## Run it
 
@@ -99,7 +131,7 @@ See [docs/method.md](docs/method.md) for the method, its assumptions and its lim
 
 ## Printers
 
-The Print step knows 24 machines: size, temperatures, chamber, speeds. It sets line width and layer height from the nozzle, warns when part, material and machine do not match, and estimates print time.
+The Print step knows 25 machines: size, temperatures, chamber, speeds. It sets line width and layer height from the nozzle, warns when part, material and machine do not match, and estimates print time.
 
 Bambu Lab machines need a reference file for G-code: slice anything with your own printer and filament, export it, and load it in the result page. Wolff keeps your start and end sequences, moves the bed-levelling area and the final Z moves to fit the new part, and replaces the toolpath. The same works for any printer sliced with OrcaSlicer or PrusaSlicer. MK4S, MK3S+, MINI+ and Marlin machines such as the Ender 3 also have a built-in sequence.
 
@@ -117,7 +149,7 @@ The G-code has been checked by parsing it, not on a machine. Look at it in your 
 | `engine/geo.c`, `src/finish.js` | Finished surface on a distance field: smoothing, rounding, fillets, brush, mesh |
 | `src/supports.js` | Supports as few as the slices allow |
 | `src/models.js` | Ready-made parts with sizes on sliders |
-| `src/materials.js`, `src/printers.js` | 21 materials with their sources, 24 machines |
+| `src/materials.js`, `src/printers.js` | 27 materials with their sources, 25 machines |
 | `src/pipeline.js`, `src/runs.js` | The whole job, in a worker or in Node, and several of them at once |
 | `src/crew.js`, `src/solve-worker.js` | Helper threads: load cases solved side by side |
 | `src/patterns/`, `src/laws.js` | Pattern generators and their mechanical laws |

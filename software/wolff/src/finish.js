@@ -76,11 +76,27 @@ export async function finish(base, o, geo, live = false) {
     x.blur(pb, tmp, nx, ny, nz, Math.min(0.9, 0.5 / h)); meet(0);
     { // rounding takes a little material away: the new surfaces move out until the weight of the design is back
       let lo = 0, hi = 0.25 * Math.max(o.edge, h); if (x.amount(pb, pd, N, h, 0) < want) { for (let k = 0; k < 9; k++) { const c = (lo + hi) / 2; if (x.amount(pb, pd, N, h, -c) < want) lo = c; else hi = c; } shift(-lo); meet(0); } }
+    // what still sticks out like a needle, held at one end only, carries nothing and breaks off in the hand
+    if (o.slim) { const R = Math.min(2.2, 0.62 * o.slim, reach - h), was = B().slice(); dist(pb, reach + R); shift(R); dist(pb, reach + R); shift(-R); const cut = needles(was, B(), G, R, i => id[i] >= 0 && base.tag[id[i]] > 0, (o.dabs || []).filter(d => d.k === 'add').map(d => d.p)), b = B(); b.set(was); if (cut) for (let i = 0; i < N; i++) if (cut[i] > b[i]) b[i] = cut[i]; }
     const seed = new Uint8Array(x.memory.buffer, pv, N); for (let i = 0; i < N; i++) seed[i] = id[i] >= 0 && base.tag[id[i]] > 0 ? 1 : 0; const lost = x.connected(pb, pv, nx, ny, nz); { const b = B(); for (let i = 0; i < N; i++) b[i] = -b[i]; }
     const m = geo.iso(pb, dim, h, org); if (!m.nt) throw new Error('empty'); const tg = geo.put(Int32Array, base.tag), pp = geo.room(4 * m.nt + 16); x.settle(m.p, m.nv, m.t, m.nt, P, T, nt, pid, tg, nx, ny, nz, h, ...org, live ? 1 : 6, pp); const n = geo.normals(pb, dim, h, org, m), mesh = geo.take(m, n), patch = new Int32Array(x.memory.buffer, pp, m.nt).slice(); let thin = null; if (o.thick) { const q = geo.room(4 * m.nv + 16); x.thick(pb, nx, ny, nz, h, ...org, m.p, n, m.nv, o.thick, q); thin = geo.f32(q, m.nv).slice(); }
     const p = mesh.pos, t = mesh.tri; let vol = 0; for (let i = 0; i < t.length; i += 3) { const a = 3 * t[i], b = 3 * t[i + 1], c = 3 * t[i + 2]; vol += (p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1]) - p[a + 1] * (p[b] * p[c + 2] - p[b + 2] * p[c]) + p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c])) / 6; }
     const adj = live ? null : adjacency(mesh); return { ...(o.field ? { field: { f: B().slice(), block: D().slice(), nx, ny, nz, h, org } } : {}), mesh, patch, thin, volume: vol, open: adj ? adj.open + adj.nonManifold : 0, lost: lost * h ** 3, cell: h, bodies: bodies(mesh) };
   } finally { x.release(m0); }
+}
+// Needles: what an opening with radius R takes away in one lump that touches the rest in a single small spot and is longer than
+// that spot is wide. Thin struts touch at both ends and ribs along their length, so both stay. f, open: distances, negative
+// inside. Returns a field that is positive where the needles are, or nothing
+function needles(f, open, { nx, ny, nz, h, org }, R, held, keep) {
+  const X = nx * ny, N = f.length, out = new Uint8Array(N), at = i => [i % nx, Math.floor(i / nx) % ny, Math.floor(i / X)]; for (let i = X; i < N - X; i++) if (f[i] < 0 && open[i] > 0.4 * h) out[i] = 1; const st = []; for (const c of [-1, 0, 1]) for (const b of [-1, 0, 1]) for (const a of [-1, 0, 1]) if (a || b || c) st.push(a + nx * b + X * c); let cut = null;
+  for (const p of keep) { const [a, b, c] = p.map((v, k) => Math.round((v - org[k]) / h)); if (a > 0 && b > 0 && c > 0 && a < nx - 1 && b < ny - 1 && c < nz - 1) for (const d of [0, ...st]) if (out[a + nx * b + X * c + d]) out[a + nx * b + X * c + d] = 3; }
+  for (let s = X; s < N - X; s++) {
+    if (out[s] !== 1 && out[s] !== 3) continue; const Q = [s]; let own = out[s] === 3; out[s] = 2; const root = []; for (let i = 0; i < Q.length; i++) { const g = Q[i]; if (held(g)) own = true; let r = false; for (const d of st) { const e = g + d; if (e < X || e >= N - X) continue; if (out[e] === 1 || out[e] === 3) { if (out[e] === 3) own = true; out[e] = 2; Q.push(e); } else if (!out[e] && f[e] < 0) r = true; } if (r) root.push(g); }
+    if (own || Q.length < 4 || !root.length) continue; const box = L => { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (const i of L) at(i).forEach((v, k) => { lo[k] = Math.min(lo[k], v); hi[k] = Math.max(hi[k], v); }); return [lo, hi]; }, [a, b] = box(root), wide = h * (1 + Math.max(...b.map((v, k) => v - a[k]))), mid = a.map((v, k) => (v + b[k]) / 2); if (wide > 4.2 * R) continue;
+    let far = 0; for (const i of Q) { const q = at(i); far = Math.max(far, Math.hypot(q[0] - mid[0], q[1] - mid[1], q[2] - mid[2]) * h); } if (far < 1.1 * wide || far < 1.6 * R) continue;
+    cut ||= new Float32Array(N).fill(-1e3); for (const i of Q) { cut[i] = Math.max(cut[i], Math.max(0.6 * h, open[i])); for (const d of st) if (!(f[i + d] < 0) || out[i + d] === 2) cut[i + d] = Math.max(cut[i + d], 0.5 * h); }
+  }
+  return cut;
 }
 // How far under its surface a design may be worn down: `deep` where it is thick, a quarter of its half thickness where it is
 // slender, with a gentle passage between the two. The middle of a branch or wall is where the distance to the surface stops

@@ -53,8 +53,12 @@ export async function shape(job, o, say = async () => {}, tick = async () => {})
   const run = async (C, n, stage, a, b, grow = 1.12) => { let q, mark = 1e9, since = 0; for (let i = 0; i < n; i++) { q = await C.advance({ beta: C.beta || 8, sf: o.sf, slack: o.slack || 2, grow, fixed: o.mass ? o.mass / full : 0, tick }); if (o.mass) { if (q.m < 1.015 * o.mass / full && q.J < (C.best ?? 1e9)) C.best = q.J; } else if (q.sf > 0.97 * o.sf && q.m < (C.best ?? 9)) C.best = q.m; await show(stage, a + (b - a) * (i + 1) / n, q.m * full, q.sf, C.phi, { start: C.no, starts: goals.length }); if (C.best && C.best < 0.996 * mark) { mark = C.best; since = 0; } else if (C.best && ++since >= 14 && (o.mass || Math.abs(q.g) < 0.03)) break; } return q; };
   let ref = null; const settle = async C => { if (o.mass) { C.t.fill(0.15); C.r.fill(0.1); C.Cref = ref; return; } for (let n = 0; n < 5; n++) r = await C.equalise({ sf: o.sf, tick }); };
   const list = []; for (const [i, s] of starts.entries()) { const C = new Coupled(S, cfg); C.no = i; C.start(s.x); await settle(C); if (E.explore) await run(C, E.explore, 'explore', i / starts.length, (i + 1) / starts.length); ref ||= C.Cref; C.score = C.best ?? 1e8 + i; list.push(C); }
-  let C = list.sort((a, b) => a.score - b.score)[0]; const tried = list.map(q => ({ volume: starts[q.no].V, mass: q.best && !o.mass ? q.best * full : null }));
-  r = await run(C, E.finish, 'refine', 0, 1);
+  let C = list.sort((a, b) => a.score - b.score)[0], best = null, mark; const tried = list.map(q => ({ volume: starts[q.no].V, mass: q.best && !o.mass ? q.best * full : null }));
+  const rough = { ...o.finish, cell: Math.max(o.finish.cell, 0.9) }, cast = () => { const D = C.fields(C.beta || 8); return cast_({ finish: rough, member: o.member, feet: !!o.overhang, job, tags, dom, S, t: D.t, r: D.r, phi: C.phi.slice(), solid: C.solid, busy: C.fi?.map(v => v * o.sf), own, info: { sf: r.sf, mass: r.m * full, gray: r.gray, h: S.g.h, cells: S.ne, tried } }); };
+  // the emptier the layout, the more the drawing on the screen and the real body differ: the best few are finished and compared as bodies
+  // a real body that lost a branch on the way: where the design carries load through half-present material, that becomes firm
+  const mend = async (M, q) => { for (const gain of [1.6, 2.4]) { if (o.mass || q.sf > 0.65 * o.sf || !M.keep.busy) break; let M1, q1; try { M1 = await firm(M, gain); q1 = await o.judge(M1); } catch { break; } if (q1.score < q.score) { M = M1; q = q1; } } return [M, q]; };
+  const finals = o.judge && !o.mass ? Math.min(E.finals || 1, list.length) : 1; if (finals === 1) r = await run(C, E.finish, 'refine', 0, 1); else { let top = null; for (let i = 0; i < finals; i++) { C = list[i]; r = await run(C, E.finish, 'refine', i / finals, (i + 1) / finals); let M = await cast(), q = await o.judge(M); [M, q] = await mend(M, q); if (!top || q.score < top.q.score) top = { C, r, M, q }; } ({ C, r } = top); best = top.M; mark = top.q; }
   // 3. at the highest precision the best start is worked out again from its layout, on a finer grid. Carrying the finished
   // design over does not work as well: thin walls fall between the voxels and the search spends its steps repairing them
   if (E.fine * more > 1.3 * S.ne) {
@@ -64,12 +68,11 @@ export async function shape(job, o, say = async () => {}, tick = async () => {})
   }
   // 4. half-present material vanishes in the real shape. Each candidate becomes a real body and is measured as such: the design
   // as it is, then with a sharper line between full and empty, and sharper again only if the real body turns out too weak
-  const rough = { ...o.finish, cell: Math.max(o.finish.cell, 0.9) }, cast = () => { const D = C.fields(C.beta || 8); return cast_({ finish: rough, member: o.member, feet: !!o.overhang, job, tags, dom, S, t: D.t, r: D.r, phi: C.phi.slice(), solid: C.solid, own, info: { sf: r.sf, mass: r.m * full, gray: r.gray, h: S.g.h, cells: S.ne, tried } }); };
   const final = m => cast_({ ...m.keep, finish: o.finish });
-  let best = await cast(); if (!o.judge) return final(best); let mark = await o.judge(best), worse = 0;
+  best ||= await cast(); if (!o.judge) return final(best); if (!mark) [best, mark] = await mend(best, await o.judge(best)); let worse = 0;
   for (const [beta, n] of [[13, 14], [24, 14], [40, 16]]) {
     if (beta > 13 && (o.mass || mark.sf > 0.75 * o.sf)) break; C.beta = beta; C.opt.reset(); C.mv = 0.05; C.best = null; r = await run(C, n, 'sharpen', 0, 1, beta > 13 ? 1.12 : 1.04);
-    const M = await cast(), q = await o.judge(M); if (q.score < mark.score) { best = M; mark = q; worse = 0; } else if (++worse > 1) break;
+    let M = await cast(), q = await o.judge(M); [M, q] = await mend(M, q); if (q.score < mark.score) { best = M; mark = q; worse = 0; } else if (++worse > 1) break;
   }
   return final(best);
 }
@@ -108,6 +111,18 @@ export async function thicken(made, points, more) {
   const reach = Math.max(7, 6 * h), n = Math.ceil(reach / h), seen = new Set(); for (const p of points) { const c = [0, 1, 2].map(a => Math.floor((p[a] - org[a]) / h)), key = c.map(v => v >> 1).join(); if (seen.has(key)) continue; seen.add(key); for (let z = -n; z <= n; z++) for (let y = -n; y <= n; y++) for (let x = -n; x <= n; x++) { const i = c[0] + x, j = c[1] + y, l = c[2] + z; if (i < 0 || j < 0 || l < 0 || i >= nx || j >= ny || l >= nz || x * x + y * y + z * z > n * n) continue; const e = fem.emap[i + nx * (j + ny * l)]; if (e >= 0) zone[e] = 1; } }
   const m = Math.ceil(more / h + 0.5), old = k.phi; for (let e = 0; e < ne; e++) { if (!zone[e] || old[e] > 0.95 || fr[e] < 0.1) continue; const [i, j, l] = at(e); let v = old[e]; for (let z = -m; z <= m; z++) for (let y = -m; y <= m; y++) for (let x = -m; x <= m; x++) { const a = i + x, b = j + y, c = l + z; if (a < 0 || b < 0 || c < 0 || a >= nx || b >= ny || c >= nz) continue; const f = fem.emap[a + nx * (b + ny * c)]; if (f < 0 || old[f] <= v) continue; const w = Math.min(1, Math.max(0, more / h + 1 - Math.hypot(x, y, z))); v = Math.max(v, w * old[f]); } phi[e] = v; }
   return cast_({ ...k, phi });
+}
+// average over the voxel and its 26 neighbours, for changes that should not leave steps behind
+function soften(S, v) { const { nx, ny, nz } = S.g, { eg, emap } = S.fem, o = new Float32Array(S.ne); for (let e = 0; e < S.ne; e++) { const q = eg[e], a = q % nx, b = Math.floor(q / nx) % ny, c = Math.floor(q / nx / ny); let s = 0, n = 0; for (let z = Math.max(0, c - 1); z <= Math.min(nz - 1, c + 1); z++) for (let y = Math.max(0, b - 1); y <= Math.min(ny - 1, b + 1); y++) for (let x = Math.max(0, a - 1); x <= Math.min(nx - 1, a + 1); x++) { const f = emap[x + nx * (y + ny * z)]; if (f < 0) continue; const w = S.fr[f] / (1 + Math.abs(x - a)) / (1 + Math.abs(y - b)) / (1 + Math.abs(z - c)); s += w * v[f]; n += w; } o[e] = n ? s / n : v[e]; } return o; }
+async function firm(made, gain) {
+  const k = made.keep, { fr } = k.S, busy = soften(k.S, soften(k.S, k.busy.map(v => Math.min(v, 1)))), more = soften(k.S, k.phi.map((v, e) => fr[e] < 0.1 || v < 0.08 ? 0 : Math.min(1, busy[e] / 0.15) * Math.max(0, Math.min(1, v * gain + 0.05) - v)));
+  return cast_({ ...k, phi: k.phi.map((v, e) => Math.min(1, v + more[e])) });
+}
+// Takes away what carries nothing. points: [x, y, z, half the width of the voxel it stands for]
+export async function trim(made, points) {
+  const k = made.keep, { g, fem, ne } = k.S, { nx, ny, nz, h, org } = g, phi = k.phi.slice(); let n = 0;
+  for (const p of points) { const lo = [0, 1, 2].map(a => Math.floor((p[a] - p[3] - org[a]) / h)), hi = [0, 1, 2].map(a => Math.floor((p[a] + p[3] - org[a]) / h)); for (let z = Math.max(0, lo[2]); z <= Math.min(nz - 1, hi[2]); z++) for (let y = Math.max(0, lo[1]); y <= Math.min(ny - 1, hi[1]); y++) for (let x = Math.max(0, lo[0]); x <= Math.min(nx - 1, hi[0]); x++) { const e = fem.emap[x + nx * (y + ny * z)]; if (e >= 0 && !k.solid?.[e] && !k.S.pad[e] && phi[e] > 0) { phi[e] = 0; n++; } } }
+  if (!n) return made; const cut = soften(k.S, phi.map((v, e) => v - k.phi[e])); return cast_({ ...k, phi: k.phi.map((v, e) => k.solid?.[e] || k.S.pad[e] ? v : phi[e] ? Math.max(0, v + 0.5 * cut[e]) : Math.min(0.4, Math.max(0, v + cut[e]))) });
 }
 // values of a voxel field on another voxel model of the same domain
 export function resample(A, v, B) {

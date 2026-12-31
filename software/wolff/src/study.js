@@ -123,7 +123,7 @@ export class Study {
     // A flat face held perfectly still has an infinite stress along its rim, which no real wall or screw gives: there the distance
     // grows with the thickness of the branches. Around holes the short one stays, or a lug that tears out would go unnoticed
     const st = [1, nx, nx * ny], N = hot.slice(), more = (A, n) => { for (let r = 0; r < n; r++) { const p = A.slice(); for (let e = 0; e < ne; e++) if (p[e]) { const q = fem.eg[e]; for (const s of st) for (const d of [-s, s]) { const k = fem.emap[q + d]; if (k >= 0) A[k] = 1; } } } return A; };
-    const rings = Math.max(1, o.clear ? Math.round(o.clear / h) - 1 : Math.round(2.5 / h)), wide = Math.max(rings, Math.round(0.75 * (o.member || 0) / h)); more(N, rings); if (wide > rings && edge.includes(1)) { more(edge, wide); for (let e = 0; e < ne; e++) if (edge[e]) N[e] = 1; } // fixed distances, so that the result does not depend on the grid
+    const rings = Math.max(1, o.clear ? Math.round(o.clear / h) - 1 : Math.round(2.5 / h)), wide = Math.max(rings, Math.round((o.member ? Math.max(4.5, 0.75 * o.member) : 0) / h)); more(N, rings); if (wide > rings && edge.includes(1)) { more(edge, wide); for (let e = 0; e < ne; e++) if (edge[e]) N[e] = 1; } // fixed distances, so that the result does not depend on the grid
     this.hot = N; this.clear = (rings + 1) * h;
     this.noskin = new Uint8Array(ne); const open = new Set((o.open || []).flat()); for (let e = 0; e < ne; e++) if (open.has(this.nt[e])) this.noskin[e] = 1;
   }

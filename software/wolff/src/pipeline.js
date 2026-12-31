@@ -3,7 +3,7 @@
 import { Study, sideways } from './study.js';
 import { optimize, baselines, massFor, valueAt, copy } from './optimize.js';
 import { grade } from './grade.js';
-import { shape, thicken, refinish, redraw, resample, tagFaces, retag, envelope, EFFORT } from './shape.js';
+import { shape, thicken, trim, refinish, redraw, resample, tagFaces, retag, envelope, EFFORT } from './shape.js';
 import { box, unbox } from './box.js';
 import { preview } from './surface.js';
 import { finishFor, rest } from './finish.js';
@@ -32,12 +32,13 @@ const PROP = 0.6;
 const HEAVIER = 1.12;
 export const material = p => ({ ...MATERIALS[p.material], ...(p.custom || {}) });
 // How sturdy a part should be. sf: how many times the load; lean: the load may come from a slightly different direction,
-// slant: by how many degrees; k: thinnest branch, as a share of the size of the part
-export const BUILD = { light: { sf: 2, lean: true, slant: 8, k: 0.045 }, normal: { sf: 3, lean: true, slant: 15, k: 0.07 }, sturdy: { sf: 4, lean: true, slant: 15, k: 0.1 } };
+// slant: by how many degrees; k: thinnest branch, as a share of the size of the part. Extreme is for the least weight: thinner
+// walls, sparser infill, thinner faces, and a search that starts from far emptier layouts
+export const BUILD = { extreme: { sf: 1.5, lean: true, slant: 8, k: 0.03, walls: 2, rmin: 10, skin: 0.8, keep: 1.6, effort: { fast: { starts: [0.36] }, balanced: { starts: [0.45, 0.3, 0.2], finals: 2 }, maximum: { starts: [0.5, 0.36, 0.25, 0.17], explore: 24, finish: 60, fine: 0, finals: 2 } } }, light: { sf: 2, lean: true, slant: 8, k: 0.045 }, normal: { sf: 3, lean: true, slant: 15, k: 0.07 }, sturdy: { sf: 4, lean: true, slant: 15, k: 0.1 } };
 // Thinnest branch: never less than walls on both sides with some infill between them, thicker on larger parts, where
 // a branch that can just be printed looks and is too frail. size: of the part along x, y and z
 export function memberFor(p, size) {
-  if (p.member) return p.member; const L = limitsFor(p), least = Math.max(p.tech === 'fdm' ? Math.max(2.2 * L.tmin + 1.6, 10 * p.w) : 2.4 * p.skin + 1.2, 3); if (!size) return least; const [a, b] = size.slice().sort((x, y) => y - x);
+  if (p.member) return p.member; const L = limitsFor(p), least = Math.max(p.tech === 'fdm' ? Math.max(2.2 * L.tmin + 1.6, (p.build === 'extreme' ? 7 : 10) * p.w) : 2.4 * p.skin + 1.2, 3); if (!size) return least; const [a, b] = size.slice().sort((x, y) => y - x);
   return Math.round(2 * Math.max(least, Math.min(16, (BUILD[p.build] || BUILD.normal).k * Math.sqrt(a * b)))) / 2;
 }
 
@@ -71,12 +72,18 @@ async function compute(job, say) {
   let body = job;
   if (from) { await step('sharpen')(0); made = await refinish(from.made, job.finish); body = attach(job, made); await say({ type: 'body', mesh: made.mesh }); }
   else if (p.shape !== 'keep') {
-    let n = 0; const o = { mat, limits, pattern: p.pattern, sf: p.sf, cycles: p.cycles, buckling: p.buckling, lean: leans(p), effort: EFFORT[p.precision], finish: { ...finishTo(p, member), ...(p.finish || {}) }, member, keep: Math.max(p.keepDepth, 0.45 * member), overhang: p.tech !== 'sls' && p.supports === 'none', props: p.tech !== 'sls' && p.supports === 'few' ? PROP : 0, envelope: p.shape === 'grow' ? job.grow : null };
+    let n = 0; const o = { mat, limits, pattern: p.pattern, sf: p.sf, cycles: p.cycles, buckling: p.buckling, lean: leans(p), effort: { ...EFFORT[p.precision], ...BUILD[p.build]?.effort?.[p.precision] }, finish: { ...finishTo(p, member), ...(p.finish || {}) }, member, keep: Math.max(BUILD[p.build]?.keep || p.keepDepth, 0.45 * member), overhang: p.tech !== 'sls' && p.supports === 'none', props: p.tech !== 'sls' && p.supports === 'few' ? PROP : 0, envelope: p.shape === 'grow' ? job.grow : null };
     // a shape is judged by its real body with the walls and infill found so far: weight, corrected for the strength still missing
     if (!weight) { o.mass = goal.mass; o.judge = async m => { let b; try { b = attach(job, m); } catch { return { score: 1e99 }; } let S; try { S = sound(await study(b, nBase)); } catch { return { score: 1e99 }; } const q = await optimize(S, { ...goal, iterations: 10 }, tick); return { score: q.history.reduce((a, h) => h.mass < 1.02 * goal.mass ? Math.min(a, h.C) : a, 1e98) }; }; }
-    if (weight) o.judge = async m => { let b; try { b = attach(job, m); } catch { return { score: 1e9, sf: 0 }; } let S; try { S = sound(await study(b, nBase)); } catch { return { score: 1e9, sf: 0 }; } const w = warm(S, m.keep, limits), self = places(S, S); let R; for (let i = 0; i < 4; i++) { R = await S.evaluate(w, { tol: 1e-3 }); await tick(); if (i < 2) S.orient(w, R); if (i === 0 && S.nang > 1) continue; if (R.sf >= 0.985 * p.sf || !repair(S, w, S, R, self, p.sf, limits)) break; } const q = { mass: S.mass(w), sf: R.sf, sup: propVolume(S) * mat.rho / 1000 }; q.score = q.mass * Math.pow(Math.max(1, p.sf / R.sf), 1.2) + o.props * q.sup; if (globalThis.process?.env?.WOLFF_LOG) console.log('    body', q.mass.toFixed(2), 'g, safety', q.sf.toFixed(2), 'supports', (0.15 * q.sup).toFixed(2), 'g', 'score', q.score.toFixed(2)); return q; };
+    if (weight) o.judge = async m => { let b; try { b = attach(job, m); } catch { return { score: 1e9, sf: 0 }; } let S; try { S = sound(await study(b, nBase)); } catch { return { score: 1e9, sf: 0 }; } const w = warm(S, m.keep, limits), self = places(S, S); let R; for (let i = 0; i < 4; i++) { R = await S.evaluate(w, { tol: 1e-3 }); await tick(); if (i < 2) S.orient(w, R); if (i === 0 && S.nang > 1) continue; if (R.sf >= 0.985 * p.sf || !repair(S, w, S, R, self, p.sf, limits)) break; } const q = { mass: S.mass(w), sf: R.sf, sup: propVolume(S) * mat.rho / 1000 }; const lack = Math.max(1, p.sf / R.sf); /* what the missing strength will cost. A body with little left of it is weak in a few spots, which take little to mend, unless a branch is missing altogether */ q.score = q.mass * (p.build === 'extreme' ? Math.pow(Math.min(lack, 2), 0.35) * Math.pow(Math.max(1, lack / 2), 2) : Math.pow(lack, 1.2)) + o.props * q.sup; if (globalThis.process?.env?.WOLFF_LOG) console.log('    body', q.mass.toFixed(2), 'g, safety', q.sf.toFixed(2), 'supports', (0.15 * q.sup).toFixed(2), 'g', 'score', q.score.toFixed(2)); return q; };
     made = await shape(job, o, async q => { say({ type: 'iter', stage: q.stage, f: q.f, mass: q.mass, sf: q.sf, start: q.start, starts: q.starts }); if (n++ % (q.S.ne > 60000 ? 2 : 1) === 0) await say({ type: 'field', F: preview(q.S, q.phi) }); else await tick(); }, tick);
     if (made.info.lost > 0.01 * vol * made.ratio) warn.push({ code: 'pieces' });
+    // branches that broke on the way, or never got anywhere, end in the air and carry nothing: off they go
+    if (weight) for (let i = 0, was = null; i < 5; i++) {
+      const S = sound(await study(attach(job, made), nBase)), w = warm(S, made.keep, limits), R = await S.evaluate(w, { tol: 1e-3 }), dead = idle(S, R, p.sf, p.build === 'extreme' ? [0.1, 0.45] : [0.04, 0.3], (2.5 * member / S.g.h) ** 3); await tick(); if (globalThis.process?.env?.WOLFF_LOG) console.log('    idle', dead.length, S.mass(w).toFixed(2), 'g, safety', R.sf.toFixed(2));
+      if (was && R.sf < Math.min(0.88 * was.sf, 0.95 * p.sf)) { made = was.made; break; } if (!dead.length || i === 4 || dead.length === was?.n) break; was = { made, sf: R.sf, n: dead.length };
+      let M; try { M = await trim(made, dead); sound(await study(attach(job, M), nBase)); } catch { break; } if (M === made || M.info.lost > made.info.lost + 0.01 * vol) break; made = M;
+    }
     body = attach(job, made); await say({ type: 'body', mesh: made.mesh });
   }
 
@@ -117,7 +124,7 @@ async function compute(job, say) {
   let fine = null; const proof = async () => {
   beads(); note('beads', s); await restore(p.sf, 7); note('restored ' + R.sf.toFixed(3), s);
   let F = await study(body, nCheck), at = places(S, F), was = 0, top = null, spread = 0; const rounds = weight ? 16 : 1, body0 = body;
-  const look = async (S, s, F, k) => { const RF = await F.evaluate(transfer(S, s, F), { tol: 1e-4, maxit: 300 }); await step('check', 0.35, 0.6)((k + 1) / rounds); note('fine ' + RF.sf.toFixed(3), s); const q = { S, s: copy(s), made, body, fine: { cells: F.ne, h: F.g.h, sf: RF.sf, C: RF.C.reduce((a, b) => a + b, 0), rounds: k } }; if (!top || RF.sf > top.fine.sf || !weight) top = q; return RF; };
+  const look = async (S, s, F, k) => { const RF = await F.evaluate(transfer(S, s, F), { tol: 1e-4, maxit: 300 }); await step('check', 0.35, 0.6)((k + 1) / rounds); note('fine ' + RF.sf.toFixed(3), s); const q = { S, s: copy(s), made, body, fine: { cells: F.ne, h: F.g.h, sf: RF.sf, C: RF.C.reduce((a, b) => a + b, 0), rounds: k } }; const ok = v => v >= 0.975 * p.sf; if (!top || !weight || (ok(RF.sf) && ok(top.fine.sf) ? S.mass(s) < top.S.mass(top.s) : RF.sf > top.fine.sf)) top = q; return RF; };
   const bulk = async (weak, more) => { made = await thicken(made, weak, more); body = attach(job, made); const S1 = await study(body, nFinal); s = transfer(S, s, S1); S = S1; const self = places(S, S); for (let i = 0; i < 7; i++) { R = await S.evaluate(s, { tol: 5e-4 }); await tick(); if (i < 2) S.orient(s, R); if (R.sf >= p.sf || !repair(S, s, S, R, self, p.sf, limits)) break; } beads(); F = await study(body, nCheck); at = places(S, F); was = 0; note('thicker ' + R.sf.toFixed(3), s); };
   // goes back to the best design so far, with the body it belongs to
   const back = async () => { const other = top.body !== body; ({ S, made, body } = top); s = copy(top.s); was = 0; if (other) { F = await study(body, nCheck); at = places(S, F); } };
@@ -132,6 +139,11 @@ async function compute(job, say) {
     if (near && spread++ < 4) { // almost there, and the weak spots are full: the load finds other ways if everything around gets a little stiffer
       await back(); const g = 1 + 1.6 * (p.sf / top.fine.sf - 1) + 0.02; for (let e = 0; e < S.ne; e++) s.r[e] = Math.min(limits.rmax, s.r[e] * Math.pow(g, spread)); continue; }
     if (!made || !weak.length || body !== body0 || near) break; await bulk(weak, Math.max(0.7, 0.75 * made.info.h));
+  }
+  // slender branches of a strong material bend sideways long before they break: they get thicker where they bend most
+  if (weight && made && p.buckling && (p.build === 'extreme' || mat.s > 0.02 * mat.E)) for (let k = 0; k < 4; k++) {
+    if (!k) ({ S, s, made, body, fine } = top); R = await S.evaluate(s, { tol: 3e-4, full: true }); const q = await sway(S, R); note('buckling ' + q.f.toFixed(2) + where(q.at), s); if (q.f >= p.sf || !q.at.length || k === 3) break;
+    s = copy(s); F ||= await study(body, nCheck); await bulk(q.at, Math.max(0.5, 0.6 * made.info.h)); top = null; await look(S, s, F, rounds - 1);
   }
   ({ S, s, made, body, fine } = top); if (body !== body0) await say({ type: 'body', mesh: made.mesh });
   };
@@ -205,6 +217,21 @@ function overloaded(S, R, sf) { let top = 0; for (let e = 0; e < S.ne; e++) if (
 // keeps a design carried over from another body within its limits
 function hold(w, S, limits) { for (let e = 0; e < S.ne; e++) { w.r[e] = Math.min(limits.rmax, Math.max(limits.rmin, w.r[e])); w.t[e] = S.noskin[e] ? 0 : Math.min(limits.tmax, Math.max(S.pad[e] ? limits.pad : limits.tmin, w.t[e])); } return w; }
 // for the log: extent and middle of the weak spots along x, y and z
+// Smallest buckling factor over the drawn loads, and where the part bends most in that mode
+async function sway(S, R) {
+  let f = 999, at = []; for (let i = 0; i < S.drawn.length; i++) {
+    let q; try { q = await bucklingFactor(S, R.sig[i]); } catch { continue; } if (!(q.factor < f)) continue; f = q.factor; const x = S.fem.x, m = x.heap_mark(), v = S.fem.vec(); S.fem.f64(v).set(q.mode); const en = S.fem.energy(v, v).slice(); x.heap_release(m);
+    let top = 0; for (let e = 0; e < S.ne; e++) if (S.fr[e] > 0.3 && !S.pad[e]) top = Math.max(top, en[e] / S.fr[e]); at = []; for (let e = 0; e < S.ne; e++) if (S.fr[e] > 0.3 && !S.pad[e] && en[e] / S.fr[e] > 0.3 * top) { const { nx, ny, h, org } = S.g, g = S.fem.eg[e]; at.push([org[0] + (g % nx + .5) * h, org[1] + (Math.floor(g / nx) % ny + .5) * h, org[2] + (Math.floor(g / nx / ny) + .5) * h, Math.max(0, S.dep[e])]); }
+  }
+  return { f, at };
+}
+// Voxels of dead ends: next to no stress in any situation, joined to the rest of the part by a small share of their surface, and few
+function idle(S, R, sf, [cut, tie], most) {
+  const { nx, ny, h, org } = S.g, { eg, emap } = S.fem, st = [1, -1, nx, -nx, nx * ny, -nx * ny], low = e => !S.hot[e] && !S.pad[e] && R.fi[e] * sf < cut, seen = new Uint8Array(S.ne), out = [];
+  for (let s = 0; s < S.ne; s++) { if (seen[s] || !low(s)) continue; const Q = [s]; seen[s] = 1; let tied = 0, free = 0; for (let i = 0; i < Q.length; i++) for (const d of st) { const f = emap[eg[Q[i]] + d]; if (f < 0) free++; else if (!low(f)) tied++; else if (!seen[f]) { seen[f] = 1; Q.push(f); } }
+    if (Q.length > 2 && Q.length < most && tied < tie * (tied + free)) for (const e of Q) { const q = eg[e]; out.push([org[0] + (q % nx + .5) * h, org[1] + (Math.floor(q / nx) % ny + .5) * h, org[2] + (Math.floor(q / nx / ny) + .5) * h, 0.5 * h]); } }
+  return out;
+}
 const where = L => !globalThis.process?.env?.WOLFF_LOG || !L.length ? '' : ' at ' + [0, 1, 2, 3].map(a => { const v = L.map(q => q[a]).sort((x, y) => x - y); return [v[0], v[v.length >> 1], v.at(-1)].map(x => x.toFixed(0)).join('|'); }).join('  ');
 // The voxel of A in which each voxel of B lies, or the nearest one: along the surface the two models do not quite cover each other
 function places(A, B) {
