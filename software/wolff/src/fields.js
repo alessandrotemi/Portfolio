@@ -24,6 +24,11 @@ export class Design {
   }
   density(x, y, z) { return this.tri(this.rho, x, y, z); }
   skin(x, y, z) { return this.tri(this.T, x, y, z); }
+  // the thickest wall that skin() can find at this height
+  thickest(z) {
+    const { nx, ny, nz, h, org } = this.g, X = nx * ny; if (!this.top) { this.top = new Float32Array(nz); for (let k = 0; k < nz; k++) { let m = 0; for (let q = k * X; q < (k + 1) * X; q++) if (this.T[q] > m) m = this.T[q]; this.top[k] = m; } }
+    const k = Math.min(nz - 1.0001, Math.max(0, (z - org[2]) / h - 0.5)) | 0; return Math.max(this.top[k], this.top[Math.min(nz - 1, k + 1)]);
+  }
   floor(x, y, z) { return this.tri(this.F, x, y, z); }
   angle(x, y, z) { return 0.5 * Math.atan2(this.tri(this.sx, x, y, z), this.tri(this.cx, x, y, z)); }
   balance(x, y, z) { return this.tri(this.ba, x, y, z); }

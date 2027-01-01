@@ -43,6 +43,18 @@ A shape carved for one exact direction is surprisingly weak in all others: with 
 
 Every number can be changed one by one in the advanced settings.
 
+## How much time
+
+| | For | Time on a laptop, estimated |
+|---|---|---|
+| **Fast** (default on a phone) | the phone, a first idea | under a minute |
+| **Balanced** (default on a computer) | a part you will print | about 5 minutes |
+| Maximum | the last few percent | about 15 minutes |
+
+Fast works on a lighter model with fewer, larger steps, and keeps the final check on a fine one. On the fourteen examples below it took 23 % of the time of Balanced. Half of the parts came out within 3 % of its weight; the worst, the branch joint, weighs 15 % more. Checked again on the grid that Balanced uses, the safety factor was the one shown within 6 % for eleven parts, 7 to 8 % lower for the bracket and the connecting rod, and 14 % lower for the foot. With *Extreme* it takes two to three times as long and stops a little before the limit.
+
+The result appears as soon as it is known; the lines to print are drawn right after. While something is computed the page keeps the screen on, where the browser allows it, because a phone that goes to sleep stops the work. The page learns from every run how fast the device is, and corrects its estimates.
+
 ## Results on the built-in examples
 
 PLA with the values of Bambu Lab's data sheet, gyroid, "Sturdy" (3 times the load, also when it leans), "Balanced" precision, as few supports as possible. The standard print is the lighter of two: same part with more uniform infill, or with more walls, until it is as strong.

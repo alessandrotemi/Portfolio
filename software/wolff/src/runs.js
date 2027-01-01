@@ -4,7 +4,7 @@ const cores = globalThis.navigator?.hardwareConcurrency || 4, memory = globalThi
 export const LANES = memory <= 4 ? 1 : Math.max(1, Math.min(3, Math.floor(cores / 2) - 1));
 
 export class Runs {
-  // on: { change(run), live(run, message), done(run), error(run, message) }
+  // on: { change(run), live(run, message), done(run), drawn(run), error(run, message) }. drawn: its lines to print are there
   constructor(on) { this.list = []; this.on = on; this.n = 0; this.asks = new Map(); this.k = 0; }
   get(id) { return this.list.find(r => r.id === id) || null; }
   get working() { return this.list.filter(r => r.state === 'work' || r.state === 'wait'); }
@@ -19,8 +19,8 @@ export class Runs {
     w.onerror = e => { const r = this.get(w.busy); w.busy = 0; if (r) this.fail(r, { code: 'any', data: { m: e.message || 'worker' } }); };
     w.onmessage = ({ data: m }) => {
       if (m.ask) { const a = this.asks.get(m.ask); this.asks.delete(m.ask); return m.type === 'error' ? a?.[1](m) : a?.[0](m); }
-      const r = this.get(m.id); if (!r) return; if (m.type === 'done') { w.busy = 0; Object.assign(r, { state: 'done', result: m.result, path: m.path, body: m.body, seed: m.seed, job: null }); this.on.done?.(r); this.pump(); }
-      else if (m.type === 'views') { r.result = { ...r.result, fields: m.result.fields, paths: m.result.paths }; r.body = m.body; r.seen?.[0](r); } else if (m.type === 'awake') { w.busy = 0; if (m.path) r.path = m.path; r.up?.[0](r); this.pump(); } else if (m.type === 'progress' && m.stage === 'open') { r.opening = m.f; this.on.opening?.(r); }
+      const r = this.get(m.id); if (!r) return; if (m.type === 'done') { w.busy = m.result.later ? r.id : 0; Object.assign(r, { state: 'done', result: m.result, path: m.path, body: m.body, seed: m.seed, job: null }); if (m.result.later) { r.waking = new Promise((ok, no) => { r.up = [ok, no]; }); r.waking.catch(() => {}); } this.on.done?.(r); this.pump(); }
+      else if (m.type === 'views') { r.result = { ...r.result, fields: m.result.fields, paths: m.result.paths }; r.body = m.body; r.seen?.[0](r); } else if (m.type === 'awake') { w.busy = 0; if (m.path) r.path = m.path; if (m.print && !r.result.print) { const { later, ...result } = r.result; r.result = { ...result, print: m.print }; this.on.drawn?.(r); } r.up?.[0](r); this.pump(); } else if (m.type === 'progress' && m.stage === 'open') { r.opening = m.f; this.on.opening?.(r); }
       else if (m.type === 'error') { w.busy = 0; if (r.up && r.state === 'done') { r.up[1](m); r.seen?.[1](m); r.waking = null; } else this.fail(r, m); } else this.on.live?.(r, m);
     }; return w;
   }

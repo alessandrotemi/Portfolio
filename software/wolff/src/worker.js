@@ -1,5 +1,5 @@
 // Background thread: keeps the page responsive while it computes. One job at a time; results stay here for the exports.
-import { runJob, compareJob, plant, revive } from './pipeline.js';
+import { runJob, compareJob, plant, revive, lines } from './pipeline.js';
 import { writeGcode, readTemplate, repack } from './gcode.js';
 import { zones, zoned3mf, mesh3mf, stl } from './threemf.js';
 import { dxf, curvesJson } from './curves.js';
@@ -24,15 +24,18 @@ const job = async (m, make) => {
   halted = false; const pause = q => { say({ ...q, id: m.id }, q.type === 'field' ? [q.F.f.buffer] : []); return new Promise((ok, no) => setTimeout(() => halted ? no(Object.assign(new Error('stopped'), { code: 'stopped' })) : ok(), 0)); };
   const r = await make(pause); done.set(m.id, r); const path = r.tp ? pack(r.tp) : null, seed = plant(r);
   say({ type: 'done', id: m.id, result: r.result, path, body: r.job.mesh, seed }, [...moved(r.result.fields), ...(path ? Object.values(path).map(a => a.buffer) : []), seed.buffer]); delete r.result.fields; delete r.result.paths;
+  if (r.result.later) await drawn(m.id, r);
 };
+// the lines to print follow on their own
+async function drawn(id, r) { await lines(r, q => { say({ ...q, id }); return new Promise(ok => setTimeout(ok, 0)); }); const path = pack(r.tp); say({ type: 'awake', id, path, print: r.result.print }, Object.values(path).map(a => a.buffer)); }
 const moved = f => [f.use, f.dens, f.skin, f.stress, f.sign, ...f.disp].map(a => a.buffer);
 onmessage = async ({ data: m }) => {
   try {
-    if (m.type === 'run') await job(m, p => runJob(m.job, p));
-    else if (m.type === 'refine') { const from = done.get(m.from); if (!from?.made) throw new Error('notRun'); await job(m, p => runJob({ ...from.origin, ...m.job, from, finish: m.finish }, p)); }
+    if (m.type === 'run') await job(m, p => runJob({ ...m.job, later: true }, p));
+    else if (m.type === 'refine') { const from = done.get(m.from); if (!from?.made) throw new Error('notRun'); await job(m, p => runJob({ ...from.origin, ...m.job, from, finish: m.finish, later: true }, p)); }
     else if (m.type === 'revive') { // a saved version comes back: first what is seen, then the toolpath
       const pause = q => { say({ ...q, id: m.id }); return new Promise(ok => setTimeout(ok, 0)); }, r = await revive(m.seed, { views: m.views, path: m.path !== false, say: pause, early: async (result, body) => { say({ type: 'views', id: m.id, result, body }, moved(result.fields)); delete result.fields; delete result.paths; } }); done.set(m.id, r);
-      const path = r.tp ? pack(r.tp) : null; say({ type: 'awake', id: m.id, path }, path ? Object.values(path).map(a => a.buffer) : []); }
+      const path = r.tp ? pack(r.tp) : null; say({ type: 'awake', id: m.id, path, print: r.result.print }, path ? Object.values(path).map(a => a.buffer) : []); }
     else if (m.type === 'skin') { // live preview of the surface editor: only the latest request counts
       const n = ++seq; await new Promise(r => setTimeout(r, 0)); if (n !== seq) return; const from = done.get(m.id); if (!from?.made) throw new Error('notRun'); const t = Date.now(), k = from.made.keep, o = { ...k.finish, ...m.finish }, r = await finish(from.made.base, { ...o, cell: m.cell || o.cell, thick: m.thick || 0, field: !!m.field }, null, true); if (n !== seq) return;
       const F = r.field ? { ...r.field, block: null } : null; say({ type: 'skin', id: m.id, seq: m.seq, mesh: r.mesh, thin: r.thin, field: F, volume: r.volume, bodies: r.bodies, cell: r.cell, coarse: !!m.cell, ms: Date.now() - t }, [r.mesh.pos.buffer, r.mesh.nor.buffer, r.mesh.tri.buffer, ...(F ? [F.f.buffer] : []), ...(r.thin ? [r.thin.buffer] : [])]);
@@ -44,7 +47,7 @@ onmessage = async ({ data: m }) => {
 };
 async function make({ id, kind, name, app, res, wall, use, finish: touch }) {
   const last = done.get(id); if (last?.made && (kind === 'skinstl' || kind === 'skin3mf')) { const k = last.made.keep, { mesh } = await finish(last.made.base, { ...k.finish, ...touch }), stats = { tris: mesh.tri.length / 3 }; return kind === 'skinstl' ? { name: `${name}.stl`, data: stl([mesh]), stats } : { name: `${name}.3mf`, data: mesh3mf([mesh], name), stats }; }
-  const pause = q => { say({ ...q, id }); return new Promise(r => setTimeout(r, 0)); }; if (!last) throw new Error('notRun'); const { S, s, tp, job, mat, limits } = last, p = job.p, mesh = job.mesh, info = { name, pattern: p.pattern, material: mat.name, mass_g: +last.result.mass.toFixed(2), safety_factor: +last.result.sf.toFixed(2) };
+  const pause = q => { say({ ...q, id }); return new Promise(r => setTimeout(r, 0)); }; if (!last) throw new Error('notRun'); if (!last.tp && last.result.later && ['gcode', 'zones', 'dxf', 'json'].includes(kind)) await lines(last); const { S, s, tp, job, mat, limits } = last, p = job.p, mesh = job.mesh, info = { name, pattern: p.pattern, material: mat.name, mass_g: +last.result.mass.toFixed(2), safety_factor: +last.result.sf.toFixed(2) };
   if (kind === 'gcode') { const useT = template && template.head && app === 'template', g = writeGcode(tp, { mat, template: useT ? template : null, printer: MACHINES[p.machine]?.start || app, machine: p.machine, pace: p.pace, w: p.w, lh: p.lh, name }), stats = { grams: g.grams, time: g.time, metres: g.metres }; return useT && template.files ? { name: `${name}.gcode.3mf`, data: repack(template, g.text, zipSync, strToU8, g), stats } : { name: `${name}.gcode`, data: strToU8(g.text), stats }; }
   if (kind === 'zones') { const Z = zones(tp.design, { rmin: limits.rmin, tmin: limits.tmin, bead: limits.bead }); return { name: `${name}_${app}.3mf`, data: zoned3mf(mesh, Z, { app, name, pattern: p.pattern, walls: p.walls, skins: p.skins, lh: p.lh, template, supports: p.supports !== 'none', bed: MACHINES[p.machine]?.bed }), stats: { zones: Z.zones.map(z => z.name), base: Z.base } }; }
   if (kind === 'dxf') return { name: `${name}_toolpath.dxf`, data: strToU8(dxf(tp)) };

@@ -27,8 +27,10 @@ export async function envelope(job, tags, o) {
   const all = w.Manifold.union(part, box), r = fromSolid(all, id); return { mesh: r.mesh, patch: r.patch.map(p => Math.max(0, p)) };
 }
 
-// How much work each precision level puts in: voxels, starting volumes, steps per start, steps on the winner, fine steps
+// How much work each precision level puts in: voxels, starting volumes, steps per start, steps on the winner, fine steps.
+// swift, for a phone: larger steps, and the design is sharpened before its first real body instead of after it
 export const EFFORT = {
+  swift:    { coarse: 11000, starts: [0.52], explore: 0, finish: 28, fine: 0, first: [13, 9], sharp: [[30, 8]], stride: 1.6 },
   fast:     { coarse: 18000, starts: [0.56], explore: 0, finish: 45, fine: 0 },
   balanced: { coarse: 38000, starts: [0.58, 0.42], explore: 22, finish: 60, fine: 0 },
   maximum:  { coarse: 45000, starts: [0.6, 0.47, 0.36], explore: 26, finish: 10, fine: 110000, polish: 100 }
@@ -42,7 +44,7 @@ export async function shape(job, o, say = async () => {}, tick = async () => {})
   const cfg = { member: o.member, keep: o.keep, overhang: o.overhang, props: o.props }, first = { ...cfg, overhang: o.overhang || o.props > 0 }; /* where supports have a price the layouts start without any; the refinement adds the ones that pay off */ const own = Math.abs(volume(job.mesh)), more = Math.min(2.6, Math.pow(Math.abs(volume(dom.mesh)) / own, 0.65)); // room to grow needs more voxels for the same detail
   let S = await mk(E.coarse * more), T = new Topology(S, first), r, v = 1; const full = S.vol * o.mat.rho / 1000, rel = Math.min(1, own / S.vol), base = T.vsolid + 0.1 * rel, starts = [];
   // 1. carve: the stiffest layout with less and less material. The layouts met on the way are the starting shapes
-  const goals = [...new Set(E.starts.map(q => Math.min(0.92, Math.max(q * rel, base))))].sort((a, b) => b - a), less = (v, V) => Math.max(V, v > 0.5 ? v - 0.04 : v * 0.92); let steps = 5 * goals.length, k = 0; for (let q = 1; q > goals.at(-1); steps++) q = less(q, goals.at(-1));
+  const goals = [...new Set(E.starts.map(q => Math.min(0.92, Math.max(q * rel, base))))].sort((a, b) => b - a), less = (v, V) => Math.max(V, v > 0.5 ? v - 0.04 * (E.stride || 1) : v * (1 - 0.08 * (E.stride || 1))); let steps = 5 * goals.length, k = 0; for (let q = 1; q > goals.at(-1); steps++) q = less(q, goals.at(-1));
   const show = (stage, f, m, sf, phi, extra) => say({ stage, f, mass: m, sf, S, phi, ...extra });
   for (const V of goals) {
     while (v > V) { v = less(v, V); r = await T.step(v, { beta: 2, tick }); await show('carve', ++k / steps, r.v * full, r.sf, T.phi); }
@@ -54,11 +56,12 @@ export async function shape(job, o, say = async () => {}, tick = async () => {})
   let ref = null; const settle = async C => { if (o.mass) { C.t.fill(0.15); C.r.fill(0.1); C.Cref = ref; return; } for (let n = 0; n < 5; n++) r = await C.equalise({ sf: o.sf, tick }); };
   const list = []; for (const [i, s] of starts.entries()) { const C = new Coupled(S, cfg); C.no = i; C.start(s.x); await settle(C); if (E.explore) await run(C, E.explore, 'explore', i / starts.length, (i + 1) / starts.length); ref ||= C.Cref; C.score = C.best ?? 1e8 + i; list.push(C); }
   let C = list.sort((a, b) => a.score - b.score)[0], best = null, mark; const tried = list.map(q => ({ volume: starts[q.no].V, mass: q.best && !o.mass ? q.best * full : null }));
-  const rough = { ...o.finish, cell: Math.max(o.finish.cell, 0.9) }, cast = () => { const D = C.fields(C.beta || 8); return cast_({ finish: rough, member: o.member, feet: !!o.overhang, job, tags, dom, S, t: D.t, r: D.r, phi: C.phi.slice(), solid: C.solid, busy: C.fi?.map(v => v * o.sf), own, info: { sf: r.sf, mass: r.m * full, gray: r.gray, h: S.g.h, cells: S.ne, tried } }); };
+  const rough = { ...o.finish, cell: E.first ? o.finish.cell : Math.max(o.finish.cell, 0.9) }, cast = () => { const D = C.fields(C.beta || 8); return cast_({ finish: rough, member: o.member, feet: !!o.overhang, job, tags, dom, S, t: D.t, r: D.r, phi: C.phi.slice(), solid: C.solid, busy: C.fi?.map(v => v * o.sf), own, info: { sf: r.sf, mass: r.m * full, gray: r.gray, h: S.g.h, cells: S.ne, tried } }); };
   // the emptier the layout, the more the drawing on the screen and the real body differ: the best few are finished and compared as bodies
   // a real body that lost a branch on the way: where the design carries load through half-present material, that becomes firm
   const mend = async (M, q) => { for (const gain of [1.6, 2.4]) { if (o.mass || q.sf > 0.65 * o.sf || !M.keep.busy) break; let M1, q1; try { M1 = await firm(M, gain); q1 = await o.judge(M1); } catch { break; } if (q1.score < q.score) { M = M1; q = q1; } } return [M, q]; };
-  const finals = o.judge && !o.mass ? Math.min(E.finals || 1, list.length) : 1; if (finals === 1) r = await run(C, E.finish, 'refine', 0, 1); else { let top = null; for (let i = 0; i < finals; i++) { C = list[i]; r = await run(C, E.finish, 'refine', i / finals, (i + 1) / finals); let M = await cast(), q = await o.judge(M); [M, q] = await mend(M, q); if (!top || q.score < top.q.score) top = { C, r, M, q }; } ({ C, r } = top); best = top.M; mark = top.q; }
+  const sharper = async (beta, n, grow) => { C.beta = beta; C.opt.reset(); C.mv = 0.05; C.best = null; r = await run(C, n, 'sharpen', 0, 1, grow); };
+  const finals = o.judge && !o.mass ? Math.min(E.finals || 1, list.length) : 1; if (finals === 1) r = await run(C, E.finish, 'refine', 0, 1); else { let top = null; for (let i = 0; i < finals; i++) { if (E.spare && top?.q.sf > 0.65 * o.sf) break; /* the second one is only there in case the first one breaks */ C = list[i]; r = await run(C, E.finish, 'refine', E.spare ? 0 : i / finals, E.spare ? 1 : (i + 1) / finals); if (E.first) await sharper(...E.first, 1.04); let M = await cast(), q = await o.judge(M); [M, q] = await mend(M, q); if (!top || q.score < top.q.score) top = { C, r, M, q }; } ({ C, r } = top); best = top.M; mark = top.q; }
   // 3. at the highest precision the best start is worked out again from its layout, on a finer grid. Carrying the finished
   // design over does not work as well: thin walls fall between the voxels and the search spends its steps repairing them
   if (E.fine * more > 1.3 * S.ne) {
@@ -68,10 +71,11 @@ export async function shape(job, o, say = async () => {}, tick = async () => {})
   }
   // 4. half-present material vanishes in the real shape. Each candidate becomes a real body and is measured as such: the design
   // as it is, then with a sharper line between full and empty, and sharper again only if the real body turns out too weak
-  const final = m => cast_({ ...m.keep, finish: o.finish });
+  const final = m => m.keep.finish.cell === o.finish.cell ? m : cast_({ ...m.keep, finish: o.finish });
+  if (E.first && !best) await sharper(...E.first, 1.04);
   best ||= await cast(); if (!o.judge) return final(best); if (!mark) [best, mark] = await mend(best, await o.judge(best)); let worse = 0;
-  for (const [beta, n] of [[13, 14], [24, 14], [40, 16]]) {
-    if (beta > 13 && (o.mass || mark.sf > 0.75 * o.sf)) break; C.beta = beta; C.opt.reset(); C.mv = 0.05; C.best = null; r = await run(C, n, 'sharpen', 0, 1, beta > 13 ? 1.12 : 1.04);
+  for (const [beta, n] of E.sharp || [[13, 14], [24, 14], [40, 16]]) {
+    if (beta > 13 && (o.mass || mark.sf > 0.75 * o.sf)) break; await sharper(beta, n, beta > 13 ? 1.12 : 1.04);
     let M = await cast(), q = await o.judge(M); [M, q] = await mend(M, q); if (q.score < mark.score) { best = M; mark = q; worse = 0; } else if (++worse > 1) break;
   }
   return final(best);

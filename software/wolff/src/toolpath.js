@@ -32,12 +32,12 @@ export async function buildToolpath(S, state, o, tick = async () => {}) {
     const q = props.layers[i]; if (q) { const body = q.roof.length ? P.subtract(q.area, q.roof) : q.area; for (const r of P.offset(q.area, -0.5 * s)) add(T.SUPPORT, r, true); for (const r of hatch(P.offset(body, -0.8 * s), i === 0 ? 2 * s : 2.6, Math.PI / 4)) add(T.SUPPORT, r, false); for (const r of hatch(P.offset(q.roof, -0.8 * s), 1.9 * s, -Math.PI / 4)) add(T.ROOF, r, false); }
     if (!A[i].length) { layers.push({ z: z + h / 2, h, paths }); continue; }
     // walls present everywhere
-    const loops = same && same.sig === sg[i] ? same.loops : Array.from({ length: o.nmax + 1 }, (_, k) => P.offset(A[i], -(k + 0.5) * s).map(r => P.simplify(r, 0.012, true))); same = { sig: sg[i], loops };
-    for (let k = 1; k < o.nmin; k++) for (const r of loops[k]) add(T.INNER, r, true);
-    for (const r of loops[0]) add(T.OUTER, r, true);
+    if (same?.sig !== sg[i]) same = { sig: sg[i], loops: [] }; const { loops } = same, loop = k => loops[k] ||= P.offset(A[i], -(k + 0.5) * s).map(r => P.simplify(r, 0.012, true));
+    for (let k = 1; k < o.nmin; k++) for (const r of loop(k)) add(T.INNER, r, true);
+    for (const r of loop(0)) add(T.OUTER, r, true);
     // local extra walls, only where the optimised skin is thicker
-    let taken = []; const zq = z;
-    for (let k = o.nmin; k < o.nmax; k++) { const seg = []; for (const r of loops[k] || []) for (const q of runs(r, (x, y) => D.skin(x, y, zq) > (k + 0.30) * s, 5, 4)) seg.push(q); for (const q of seg) add(T.EXTRA, q.p, q.closed); if (seg.length) taken = P.union(taken, [...P.strip(seg.filter(q => !q.closed).map(q => q.p), s * 1.02), ...band(seg.filter(q => q.closed).map(q => q.p), s)]); }
+    let taken = []; const zq = z, most = D.thickest(z);
+    for (let k = o.nmin; k < o.nmax && most > (k + 0.30) * s; k++) { const seg = []; for (const r of loop(k)) for (const q of runs(r, (x, y) => D.skin(x, y, zq) > (k + 0.30) * s, 5, 4)) seg.push(q); for (const q of seg) add(T.EXTRA, q.p, q.closed); if (seg.length) taken = P.union(taken, [...P.strip(seg.filter(q => !q.closed).map(q => q.p), s * 1.02), ...band(seg.filter(q => q.closed).map(q => q.p), s)]); }
     // solid floors and roofs: the usual count plus the thickness asked by the optimiser
     let inner = core[i], solid = [];
     if (inner.length) {

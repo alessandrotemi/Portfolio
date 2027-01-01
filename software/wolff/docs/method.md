@@ -38,6 +38,8 @@ Faces of the original that already hang stay as drawn and get supports in every 
 
 **Real bodies.** Density turns into a closed surface that can be printed (next section). Half-present material can vanish in this step. Each candidate is therefore judged by the strength of its real body, sharpened, and judged again. The best real body wins. *Extreme* carries several layouts this far, starting from 45, 30 and 20 % of the volume, and chooses by the weight each real body would have after its weak spots are mended. Branches that lead nowhere are then cut off: small groups of voxels that use less than 10 % of their strength and are tied to the rest by less than 45 % of their surface. Pads that carry their own load but touch nothing are joined to the rest, so the part comes out in one piece. If the original shape with graded infill is lighter, you get that one, and the app says so.
 
+**Fast.** The same steps on 11 000 voxels for the shape and 26 000 for walls and infill, one starting layout, about half the iterations. The design is sharpened before its first real body, so there is one body less to make, and surfaces are finished on a grid of 0.65 mm. The final check is the part that must not shrink: on 30 000 voxels it read safety factors up to 31 % too high, so it runs on 100 000, with larger corrections per round, and stops at 95.5 % of the factor asked for. The factor shown is the one measured. *Extreme* starts from 16 000 voxels and gets a second, emptier layout when the first one breaks.
+
 ## Finished surface
 
 Everything happens on a signed distance field, on a grid as fine as the line width.

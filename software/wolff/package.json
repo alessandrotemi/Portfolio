@@ -1,6 +1,6 @@
 {
   "name": "wolff",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "type": "module",
   "license": "MIT",
   "description": "Topology optimisation and graded infill for 3D printing, in the browser",
